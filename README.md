@@ -164,6 +164,7 @@ commands that change state are refused from messaging platforms.
 | `status` | | `version`, `spec`, `widgets`, `keys`, `validator`, settings |
 | `photos.pending` | | `requests` [{`id`, `args`}]: `phone_photos` calls still waiting (1.7.0) |
 | `photos.answer` | `request_id`, `photos` [{`id`, `taken`, `kind`, `favorite`, `width`, `height`, `lat`, `lon`, `labels`, `jpeg` base64}] or `error` (`no_access`, `not_found`) | `ok`, `saved`: the first answer wins |
+| `usage` | `refresh?` | `as_of`, `cached`, `services` [{`id`, `state`, `reason`, `read_at`, spend, limit, balance, windows, tokens}]: OpenRouter (`OPENROUTER_API_KEY`), Anthropic (`ANTHROPIC_ADMIN_API_KEY`), Codex's own logs, Claude Code through `claude_code_usage.py`, cached 15 minutes (1.8.0, `usage.py`; the app's `docs/usage.md`) |
 
 ### Which app sent a turn
 
