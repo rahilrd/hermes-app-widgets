@@ -25,7 +25,12 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.9.0"
+VERSION = "1.9.1"
+# Where the app's own commands may run: the CLI and API server, and the app's own chats, which Hermes
+# 0.23.4 marks ``local`` (Bot Mode) or ``tui``. Refusing ``local`` left the app's Watchman list and Usage
+# page failing on every gateway that runs commands in the app's chats (1.9.1). Messaging platforms
+# (Telegram, Slack, Discord...) stay refused.
+APP_COMMAND_PLATFORMS = ("cli", "api_server", "local", "tui")
 # Bumped when the one-time reminder (prompt.REMINDER) changes enough to send again.
 REMINDER_VERSION = 2
 OPS = ("create", "update", "resolve", "claim", "get")
@@ -1027,7 +1032,7 @@ class Widgets:
         platform = (_session_env("HERMES_SESSION_PLATFORM") or "").lower()
         # Usage is the owner's spend and WhatsApp the owner's own messages: never shown to a messaging platform.
         if (name in ("session", "client", "room", "keys.register", "keys.remove", "photos.answer", "usage")
-                or name.startswith("whatsapp.")) and platform and platform not in ("cli", "api_server"):
+                or name.startswith("whatsapp.")) and platform and platform not in APP_COMMAND_PLATFORMS:
             return {"ok": False, "error": f"/app-widgets {name} is for the Hermes app, not {platform}"}
         if name == "session":
             # A Bot Mode chat has a runtime id (session.create's session_id) and the stored one its

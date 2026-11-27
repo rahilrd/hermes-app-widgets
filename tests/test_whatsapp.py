@@ -4,11 +4,12 @@ the app's pins, and is never offered to a messaging platform."""
 from __future__ import annotations
 
 import base64
+import json
 import sqlite3
 
 import pytest
 
-from harness import plugin_module
+from harness import plugin_module, session
 
 
 @pytest.fixture
@@ -92,3 +93,16 @@ def test_bad_input_is_refused_not_raised(wa):
     assert wa.chats({"account": "work"})["ok"] is False
     assert wa.messages({"account": "business", "jid": "x; drop table"})["ok"] is False
     assert wa.chats({"account": "personal"})["error"] == "not_set_up"
+
+
+def test_the_apps_own_chats_are_answered_and_messaging_is_refused(wa):
+    """The app runs these commands inside its own chats, which Hermes 0.23.4 marks ``local`` (Bot Mode)
+    or ``tui``; refusing those left the app's Watchman list at "Couldn't Load WhatsApp" (27 Nov 2026)."""
+    from hermes_cli import plugins
+    handler = plugins.get_plugin_command_handler("app-widgets")
+    for platform in ("local", "tui", "cli", "api_server"):
+        with session(platform=platform, session_id=f"sess-{platform}", chat_id="1"):
+            assert json.loads(handler('whatsapp.chats {"account":"business"}'))["ok"] is True, platform
+    with session(platform="telegram", session_id="sess-tg", chat_id="1"):
+        refused = json.loads(handler('whatsapp.chats {"account":"business"}'))
+    assert refused == {"ok": False, "error": "/app-widgets whatsapp.chats is for the Hermes app, not telegram"}
