@@ -25,7 +25,7 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 # Where the app's own commands may run: the CLI and API server, and the app's own chats, which Hermes
 # 0.23.4 marks ``local`` (Bot Mode) or ``tui``. Refusing ``local`` left the app's Watchman list and Usage
 # page failing on every gateway that runs commands in the app's chats (1.9.1). Messaging platforms
@@ -1012,7 +1012,8 @@ class Widgets:
 
     COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status",
                 "photos.pending", "photos.answer", "usage",
-                "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin", "whatsapp.settle")  # as in __init__
+                "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin", "whatsapp.settle",
+                "reports.projects", "reports.project")  # as in __init__
 
     def phone_photos(self, args: Any, session_id: str = "", **_: Any) -> str:
         """The ``phone_photos`` tool (photos.py). A helper can be steered by what it reads, so the
@@ -1032,7 +1033,7 @@ class Widgets:
         platform = (_session_env("HERMES_SESSION_PLATFORM") or "").lower()
         # Usage is the owner's spend and WhatsApp the owner's own messages: never shown to a messaging platform.
         if (name in ("session", "client", "room", "keys.register", "keys.remove", "photos.answer", "usage")
-                or name.startswith("whatsapp.")) and platform and platform not in APP_COMMAND_PLATFORMS:
+                or name.startswith(("whatsapp.", "reports."))) and platform and platform not in APP_COMMAND_PLATFORMS:
             return {"ok": False, "error": f"/app-widgets {name} is for the Hermes app, not {platform}"}
         if name == "session":
             # A Bot Mode chat has a runtime id (session.create's session_id) and the stored one its
@@ -1061,6 +1062,9 @@ class Widgets:
         if name.startswith("whatsapp."):
             from . import whatsapp
             return whatsapp.COMMANDS[name](args)
+        if name.startswith("reports."):
+            from . import report_projects
+            return report_projects.COMMANDS[name](args)
         if name == "room":
             room_id = str(args.get("room_id") or "")
             if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", room_id):
