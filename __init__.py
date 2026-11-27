@@ -10,7 +10,7 @@ in the design project; the bundled copy is in ``spec/``.
 
 The app talks to the plugin with ``command.dispatch {name: "app-widgets", arg: "<command> <json>"}``
 (plugins can't add gateway RPC methods): session, client, room, get, keys.register, keys.remove, keys.list, status,
-photos.pending, photos.answer, usage, whatsapp.chats, whatsapp.messages, whatsapp.avatars, whatsapp.pin (read-only WhatsApp for WhatsApp Watch, whatsapp.py). ``phone_photos`` (photos.py) asks the app for photos from the iPhone's library.
+photos.pending, photos.answer, usage, whatsapp.chats, whatsapp.messages, whatsapp.avatars, whatsapp.pin, whatsapp.settle (read-only WhatsApp for Watchman, whatsapp.py). ``phone_photos`` (photos.py) asks the app for photos from the iPhone's library.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ _ctx = None
 RESOLUTIONS = ("done", "failed", "rejected", "cancelled", "expired", "elsewhere")
 COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status",
             "photos.pending", "photos.answer", "usage",
-            "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin")
+            "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin", "whatsapp.settle")
 
 WIDGET_SCHEMA = {
     "name": "widget",

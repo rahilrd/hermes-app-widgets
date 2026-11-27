@@ -12,6 +12,9 @@ copy or reaches WhatsApp. Pins made in the app are kept in the plugin's own data
 - ``whatsapp.messages {account, jid, limit, before}``: one chat's newest messages, oldest first.
 - ``whatsapp.avatars {account, jids}``: profile photos, base64.
 - ``whatsapp.pin {account, jid, pinned}``: pins or unpins a chat in the app.
+- ``whatsapp.settle {account, jid, settled}`` (1.10.0): marks a chat as not needing the person now, or
+  takes the mark off; answers the account's marks, ``{jid: ISO time}``. ``whatsapp.chats`` carries them
+  as ``settled``, so every device the person uses agrees.
 """
 from __future__ import annotations
 
@@ -113,6 +116,26 @@ def _app_pins() -> dict[str, list[str]]:
         return {a: [] for a in ACCOUNTS}
 
 
+def _settled_path() -> Path:
+    from .store import data_dir
+    return data_dir() / "whatsapp-settled.json"
+
+
+def _settled() -> dict[str, dict[str, str]]:
+    try:
+        data = json.loads(_settled_path().read_text())
+        return {a: {j: t for j, t in (data.get(a) or {}).items() if _jid(j) and isinstance(t, str)} for a in ACCOUNTS}
+    except (OSError, ValueError, AttributeError):
+        return {a: {} for a in ACCOUNTS}
+
+
+def _write(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.replace(path)
+
+
 def chats(args: dict) -> dict:
     account = _account(args)
     if not account:
@@ -152,7 +175,7 @@ def chats(args: dict) -> dict:
             "pinned": pinned, "archived": archived, "muted": muted,
             "avatar": _avatar_stamp(account, jid),
         })
-    return {"ok": True, "account": account, "chats": out, "app_pins": app_pins}
+    return {"ok": True, "account": account, "chats": out, "app_pins": app_pins, "settled": _settled()[account]}
 
 
 def messages(args: dict) -> dict:
@@ -224,12 +247,22 @@ def pin(args: dict) -> dict:
     pins[account] = [j for j in pins[account] if j != jid]
     if args.get("pinned") is True:
         pins[account].insert(0, jid)
-    path = _pins_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(pins))
-    tmp.replace(path)
+    _write(_pins_path(), pins)
     return {"ok": True, "account": account, "app_pins": pins[account]}
 
 
-COMMANDS = {"whatsapp.chats": chats, "whatsapp.messages": messages, "whatsapp.avatars": avatars, "whatsapp.pin": pin}
+def settle(args: dict) -> dict:
+    account, jid = _account(args), _jid(args.get("jid"))
+    if not account or not jid:
+        return {"ok": False, "error": "account and jid are required"}
+    marks = _settled()
+    marks[account].pop(jid, None)
+    if args.get("settled") is True:
+        from datetime import datetime, timezone
+        marks[account][jid] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    _write(_settled_path(), marks)
+    return {"ok": True, "account": account, "settled": marks[account]}
+
+
+COMMANDS = {"whatsapp.chats": chats, "whatsapp.messages": messages, "whatsapp.avatars": avatars, "whatsapp.pin": pin,
+            "whatsapp.settle": settle}

@@ -89,6 +89,16 @@ def test_avatars_and_pins(wa):
     assert wa.pin({"account": "business", "jid": "111@lid", "pinned": False})["app_pins"] == ["333@lid"]
 
 
+def test_settled_chats_are_kept_and_listed(wa):
+    """Settle (1.10.0): kept on the gateway beside the pins, so the iPhone and the Mac agree."""
+    assert wa.chats({"account": "business"})["settled"] == {}
+    marks = wa.settle({"account": "business", "jid": "333@lid", "settled": True})["settled"]
+    assert list(marks) == ["333@lid"] and marks["333@lid"].endswith("Z")
+    assert wa.chats({"account": "business"})["settled"] == marks
+    assert wa.settle({"account": "business", "jid": "333@lid", "settled": False})["settled"] == {}
+    assert wa.settle({"account": "business", "jid": "not a jid", "settled": True})["ok"] is False
+
+
 def test_bad_input_is_refused_not_raised(wa):
     assert wa.chats({"account": "work"})["ok"] is False
     assert wa.messages({"account": "business", "jid": "x; drop table"})["ok"] is False
