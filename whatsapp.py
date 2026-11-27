@@ -14,7 +14,10 @@ copy or reaches WhatsApp. Pins made in the app are kept in the plugin's own data
 - ``whatsapp.pin {account, jid, pinned}``: pins or unpins a chat in the app.
 - ``whatsapp.settle {account, jid, settled}`` (1.10.0): marks a chat as not needing the person now, or
   takes the mark off; answers the account's marks, ``{jid: ISO time}``. ``whatsapp.chats`` carries them
-  as ``settled``, so every device the person uses agrees.
+  as ``settled``, so every device the person uses agrees. From 1.12.0 it also says ``recheck: true``, so the
+  app knows ``whatsapp.recheck`` is there without trying it.
+- ``whatsapp.recheck {account, jids, reason?}`` (1.12.0): asks Watchman to read these chats afresh. It
+  writes one request file into ``REQUESTS`` for the watcher on the Mac, which wakes Watchman's job.
 """
 from __future__ import annotations
 
@@ -28,6 +31,9 @@ from pathlib import Path
 from typing import Any
 
 COPY_ROOT = Path(os.environ.get("HQ_WHATSAPP_COPY") or "/Users/Shared/hermes-wa")
+REQUESTS = Path(os.environ.get("HQ_WHATSAPP_REQUESTS") or "/Users/Shared/hermes-wa-watch/requests")
+MAX_RECHECK = 60
+REASONS = ("row", "chat", "all")
 ACCOUNTS = ("business", "personal")
 JID = re.compile(r"[0-9A-Za-z.:_-]{1,64}@(s\.whatsapp\.net|lid|g\.us|broadcast|newsletter|bot)")
 MAX_CHATS = 300
@@ -175,7 +181,8 @@ def chats(args: dict) -> dict:
             "pinned": pinned, "archived": archived, "muted": muted,
             "avatar": _avatar_stamp(account, jid),
         })
-    return {"ok": True, "account": account, "chats": out, "app_pins": app_pins, "settled": _settled()[account]}
+    return {"ok": True, "account": account, "chats": out, "app_pins": app_pins, "settled": _settled()[account],
+            "recheck": True}
 
 
 def messages(args: dict) -> dict:
@@ -264,5 +271,32 @@ def settle(args: dict) -> dict:
     return {"ok": True, "account": account, "settled": marks[account]}
 
 
+def recheck(args: dict) -> dict:
+    """One request file per call; the watcher on the Mac picks it up. Never creates the folder: a gateway
+    without the watcher answers ``not_set_up``."""
+    import secrets
+    from datetime import datetime, timezone
+    account, jids = _account(args), args.get("jids")
+    if not account or not isinstance(jids, list) or not 1 <= len(jids) <= MAX_RECHECK or not all(_jid(j) for j in jids):
+        return {"ok": False, "error": f"account and 1 to {MAX_RECHECK} jids are required"}
+    if args.get("reason") not in (None, *REASONS):
+        return {"ok": False, "error": "reason must be row, chat or all"}
+    if not REQUESTS.is_dir() or not os.access(REQUESTS, os.W_OK):
+        return {"ok": False, "error": "not_set_up", "note": "The WhatsApp watcher's requests folder is missing."}
+    now = datetime.now(timezone.utc)
+    asked_at = now.isoformat(timespec="seconds").replace("+00:00", "Z")
+    path = REQUESTS / f"{now:%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}.json"
+    tmp = path.with_suffix(".tmp")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o660)
+        with os.fdopen(fd, "w") as out:
+            json.dump({"account": account, "jids": list(dict.fromkeys(jids)), "asked_at": asked_at}, out)
+        os.chmod(tmp, 0o660)  # the umask can narrow the mode above
+        tmp.replace(path)
+    except OSError:
+        return {"ok": False, "error": "not_set_up", "note": "The WhatsApp watcher's requests folder can't be written."}
+    return {"ok": True, "asked_at": asked_at}
+
+
 COMMANDS = {"whatsapp.chats": chats, "whatsapp.messages": messages, "whatsapp.avatars": avatars, "whatsapp.pin": pin,
-            "whatsapp.settle": settle}
+            "whatsapp.settle": settle, "whatsapp.recheck": recheck}

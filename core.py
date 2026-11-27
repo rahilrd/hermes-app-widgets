@@ -25,7 +25,7 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.11.0"
+VERSION = "1.12.0"
 # Where the app's own commands may run: the CLI and API server, and the app's own chats, which Hermes
 # 0.23.4 marks ``local`` (Bot Mode) or ``tui``. Refusing ``local`` left the app's Watchman list and Usage
 # page failing on every gateway that runs commands in the app's chats (1.9.1). Messaging platforms
@@ -1012,7 +1012,7 @@ class Widgets:
 
     COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status",
                 "photos.pending", "photos.answer", "usage",
-                "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin", "whatsapp.settle",
+                "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin", "whatsapp.settle", "whatsapp.recheck",
                 "reports.projects", "reports.project")  # as in __init__
 
     def phone_photos(self, args: Any, session_id: str = "", **_: Any) -> str:

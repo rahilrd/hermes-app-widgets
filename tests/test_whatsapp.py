@@ -116,3 +116,31 @@ def test_the_apps_own_chats_are_answered_and_messaging_is_refused(wa):
     with session(platform="telegram", session_id="sess-tg", chat_id="1"):
         refused = json.loads(handler('whatsapp.chats {"account":"business"}'))
     assert refused == {"ok": False, "error": "/app-widgets whatsapp.chats is for the Hermes app, not telegram"}
+
+
+def test_recheck_writes_one_request_file(wa, tmp_path, monkeypatch):
+    """Recheck (1.12.0): one request file for the watcher, never created when its folder is missing."""
+    folder = tmp_path / "requests"
+    monkeypatch.setattr(wa, "REQUESTS", folder)
+    assert wa.recheck({"account": "business", "jids": ["111@lid"]}) == {"ok": False, "error": "not_set_up",
+                                                                       "note": "The WhatsApp watcher's requests folder is missing."}
+    assert not folder.exists()
+    folder.mkdir()
+    answer = wa.recheck({"account": "business", "jids": ["111@lid", "222@g.us", "111@lid"], "reason": "all"})
+    assert answer["ok"] is True and answer["asked_at"].endswith("Z")
+    (path,) = folder.iterdir()
+    assert path.name.endswith(".json") and len(path.stem.rsplit("-", 1)[1]) == 8
+    assert path.stat().st_mode & 0o777 == 0o660
+    assert json.loads(path.read_text()) == {"account": "business", "jids": ["111@lid", "222@g.us"], "asked_at": answer["asked_at"]}
+
+
+def test_recheck_refuses_bad_input_without_writing(wa, tmp_path, monkeypatch):
+    folder = tmp_path / "requests"
+    folder.mkdir()
+    monkeypatch.setattr(wa, "REQUESTS", folder)
+    for args in ({"account": "work", "jids": ["111@lid"]}, {"account": "business", "jids": []},
+                 {"account": "business", "jids": "111@lid"}, {"account": "business", "jids": ["x; rm"]},
+                 {"account": "business", "jids": ["1@lid"] * 61}, {"account": "business", "jids": ["1@lid"], "reason": "now"}):
+        assert wa.recheck(args)["ok"] is False
+    assert list(folder.iterdir()) == []
+    assert wa.recheck({"account": "business", "jids": [f"{n}@lid" for n in range(60)]})["ok"] is True

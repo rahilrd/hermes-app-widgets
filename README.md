@@ -169,6 +169,7 @@ commands that change state are refused from messaging platforms.
 | `whatsapp.messages` | `account`, `jid`, `limit?`, `before?` | `messages` [{`id`, `time`, `from_me`, `sender`, `text`, `kind`, `filename?`, `transcript?`, `quoted?`, `link?`, `thumbnail?`}], `has_earlier` (1.9.0) |
 | `whatsapp.avatars` / `whatsapp.pin` | `account`, `jids` / `account`, `jid`, `pinned` | profile photos as base64 / the app's pins, kept in the plugin's data folder (1.9.0) |
 | `whatsapp.settle` | `account`, `jid`, `settled` | `settled` {jid: ISO time}: chats the person said don't need them now, kept beside the pins so every device agrees (1.10.0) |
+| `whatsapp.recheck` | `account`, `jids` (1 to 60), `reason?` (`row`, `chat`, `all`) | `asked_at`: writes one request file `<utc stamp>-<8 hex>.json` ({account, jids, asked_at}, mode 0660) into the watcher's folder (`HQ_WHATSAPP_REQUESTS`, default `/Users/Shared/hermes-wa-watch/requests`) so Watchman reads those chats afresh; `not_set_up` when the folder is missing or unwritable (1.12.0); `whatsapp.chats` then also answers `recheck: true` |
 | `reports.projects` / `reports.project` | none / `action` (`pin`, `unpin`, `rename`, `merge`, `unmerge`, `hide`, `show`), `name`, `value?` | `pins` [name], `renames` {original: shown}, `merges` {from: into}, `hidden` [name]: how the app shows Reports → Projects, one file in the plugin's data folder; names ≤ 120 characters, no control characters, ≤ 500 each (1.11.0, `report_projects.py`) |
 
 ### Which app sent a turn
