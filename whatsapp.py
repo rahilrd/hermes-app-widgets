@@ -1,0 +1,235 @@
+"""``/app-widgets whatsapp.*`` (1.9.0): the person's WhatsApp chat list and messages, read-only, for the
+app's WhatsApp Watch (docs/tasks.md §8.2 in the app's repository).
+
+It reads a one-way copy of a WhatsApp bridge's store that a helper on the Mac refreshes every minute
+(``COPY_ROOT/<account>/``): ``messages.db`` (chats, messages and ``message_extras``: replies, link
+previews and thumbnails), ``whatsapp.db`` (contact names, the LID map and chat settings, never login
+keys) and ``avatars/<jid>.jpg`` (profile photos; an empty file means none). Nothing here writes to the
+copy or reaches WhatsApp. Pins made in the app are kept in the plugin's own data folder.
+
+- ``whatsapp.chats {account, limit}``: chats as WhatsApp orders them, with names, the last message,
+  WhatsApp's pinned, archived and muted flags, and the app's pins.
+- ``whatsapp.messages {account, jid, limit, before}``: one chat's newest messages, oldest first.
+- ``whatsapp.avatars {account, jids}``: profile photos, base64.
+- ``whatsapp.pin {account, jid, pinned}``: pins or unpins a chat in the app.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+COPY_ROOT = Path(os.environ.get("HQ_WHATSAPP_COPY") or "/Users/Shared/hermes-wa")
+ACCOUNTS = ("business", "personal")
+JID = re.compile(r"[0-9A-Za-z.:_-]{1,64}@(s\.whatsapp\.net|lid|g\.us|broadcast|newsletter|bot)")
+MAX_CHATS = 300
+MAX_MESSAGES = 200
+MAX_AVATARS = 60
+KINDS = {"image": "Photo", "video": "Video", "audio": "Voice note", "document": "Document", "sticker": "Sticker"}
+
+
+def _account(args: dict) -> str | None:
+    account = str(args.get("account") or "")
+    return account if account in ACCOUNTS else None
+
+
+def _jid(value: Any) -> str | None:
+    value = str(value or "")
+    return value if JID.fullmatch(value) else None
+
+
+def _connect(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+
+
+def _names(account: str, chats: sqlite3.Connection) -> dict[str, str]:
+    """User part of a JID → the name WhatsApp shows: the address book's, else the business or push name."""
+    names = {j.split("@")[0]: n for j, n in chats.execute("select jid, name from chats") if n and not n.isdigit()}
+    wa_path = COPY_ROOT / account / "whatsapp.db"
+    if wa_path.exists():
+        with closing(_connect(wa_path)) as wa:
+            contacts = {j.split("@")[0]: n for j, n in wa.execute(
+                "select their_jid, coalesce(nullif(full_name, ''), nullif(business_name, ''), nullif(push_name, '')) "
+                "from whatsmeow_contacts order by full_name != ''") if n}
+            contacts.update({lid: contacts[pn] for lid, pn in wa.execute("select lid, pn from whatsmeow_lid_map")
+                             if pn in contacts})
+            names.update(contacts)
+    return names
+
+
+def _settings(account: str) -> dict[str, tuple[bool, bool, bool]]:
+    """Chat JID → (pinned, archived, muted) as set in WhatsApp."""
+    path = COPY_ROOT / account / "whatsapp.db"
+    if not path.exists():
+        return {}
+    import time
+    now = int(time.time())
+    try:
+        with closing(_connect(path)) as wa:
+            return {jid: (bool(p), bool(a), m == -1 or m > now) for jid, m, p, a in wa.execute(
+                "select chat_jid, muted_until, pinned, archived from whatsmeow_chat_settings")}
+    except sqlite3.Error:
+        return {}
+
+
+def _preview(kind: str | None, content: str | None) -> str:
+    text = (content or "").strip()
+    if text.startswith("[voice note]"):
+        text = text[len("[voice note]"):].strip()
+    if kind in KINDS:
+        return f"{KINDS[kind]}: {text}" if text else KINDS[kind]
+    return text
+
+
+def _iso(value: str | None) -> str | None:
+    """``2026-11-27 17:39:00+08:00`` → ``2026-11-27T17:39:00+08:00``."""
+    return value.replace(" ", "T", 1) if value else None
+
+
+def _avatar_stamp(account: str, jid: str) -> int | None:
+    path = COPY_ROOT / account / "avatars" / f"{jid}.jpg"
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return int(stat.st_mtime) if stat.st_size else None
+
+
+def _pins_path() -> Path:
+    from .store import data_dir
+    return data_dir() / "whatsapp-pins.json"
+
+
+def _app_pins() -> dict[str, list[str]]:
+    try:
+        data = json.loads(_pins_path().read_text())
+        return {a: [j for j in data.get(a, []) if _jid(j)] for a in ACCOUNTS}
+    except (OSError, ValueError, AttributeError):
+        return {a: [] for a in ACCOUNTS}
+
+
+def chats(args: dict) -> dict:
+    account = _account(args)
+    if not account:
+        return {"ok": False, "error": "account must be business or personal"}
+    path = COPY_ROOT / account / "messages.db"
+    if not path.exists():
+        return {"ok": False, "error": "not_set_up", "note": f"No WhatsApp copy for {account} on this gateway."}
+    limit = max(1, min(int(args.get("limit") or 200), MAX_CHATS))
+    settings = _settings(account)
+    app_pins = _app_pins()[account]
+    with closing(_connect(path)) as con:
+        names = _names(account, con)
+        rows = con.execute(
+            "select jid, name, last_message_time from chats where jid != 'status@broadcast' "
+            "order by last_message_time desc limit ?", (limit,)).fetchall()
+        wanted = [r[0] for r in rows]
+        last: dict[str, tuple] = {}
+        if wanted:
+            marks = ",".join("?" * len(wanted))
+            for chat, content, ts, me, kind, sender in con.execute(
+                    f"select chat_jid, content, timestamp, is_from_me, media_type, sender from ("
+                    f"select *, row_number() over (partition by chat_jid order by timestamp desc) as rn "
+                    f"from messages where chat_jid in ({marks})) where rn = 1", wanted):
+                last[chat] = (content, ts, me, kind, sender)
+    out = []
+    for jid, stored, last_time in rows:
+        user = jid.split("@")[0]
+        name = names.get(user) or (stored if stored and not stored.isdigit() else None) or "+" + user
+        pinned, archived, muted = settings.get(jid, (False, False, False))
+        content, ts, me, kind, sender = last.get(jid, (None, None, False, None, None))
+        group = jid.endswith("@g.us")
+        out.append({
+            "jid": jid, "name": name, "group": group,
+            "time": _iso(ts or (str(last_time) if last_time else None)),
+            "last": _preview(kind, content), "last_from_me": bool(me),
+            "last_sender": None if me or not group else names.get(str(sender or ""), sender),
+            "pinned": pinned, "archived": archived, "muted": muted,
+            "avatar": _avatar_stamp(account, jid),
+        })
+    return {"ok": True, "account": account, "chats": out, "app_pins": app_pins}
+
+
+def messages(args: dict) -> dict:
+    account, jid = _account(args), _jid(args.get("jid"))
+    if not account or not jid:
+        return {"ok": False, "error": "account and jid are required"}
+    path = COPY_ROOT / account / "messages.db"
+    if not path.exists():
+        return {"ok": False, "error": "not_set_up"}
+    limit = max(1, min(int(args.get("limit") or 80), MAX_MESSAGES))
+    before = str(args.get("before") or "9999")
+    with closing(_connect(path)) as con:
+        names = _names(account, con)
+        has_extras = con.execute("select 1 from sqlite_master where name = 'message_extras'").fetchone() is not None
+        extras = ("e.quoted_id, e.quoted_sender, e.quoted_text, e.link_url, e.link_title, e.link_description, e.thumbnail"
+                  if has_extras else "null, null, null, null, null, null, null")
+        join = "left join message_extras e on e.id = m.id and e.chat_jid = m.chat_jid" if has_extras else ""
+        rows = con.execute(
+            f"select m.id, m.sender, m.content, m.timestamp, m.is_from_me, m.media_type, m.filename, {extras} "
+            f"from messages m {join} where m.chat_jid = ? and replace(m.timestamp, ' ', 'T') < ? "
+            f"order by m.timestamp desc limit ?", (jid, before.replace(" ", "T"), limit)).fetchall()
+        has_earlier = len(rows) == limit
+    out = []
+    for mid, sender, content, ts, me, kind, filename, qid, qsender, qtext, lurl, ltitle, ldesc, thumb in reversed(rows):
+        text = (content or "").strip()
+        transcript = None
+        if kind == "audio" and text.startswith("[voice note]"):
+            transcript, text = text[len("[voice note]"):].strip() or None, ""
+        item: dict[str, Any] = {
+            "id": mid, "time": _iso(ts), "from_me": bool(me),
+            "sender": None if me else names.get(str(sender or ""), "+" + str(sender or "")),
+            "text": text, "kind": kind or "text",
+        }
+        if kind == "document" and filename:
+            item["filename"] = filename
+        if transcript:
+            item["transcript"] = transcript
+        if qid:
+            item["quoted"] = {"id": qid, "text": qtext or "",
+                              "sender": names.get(str(qsender or ""), None) if qsender else None}
+        if lurl:
+            item["link"] = {"url": lurl, "title": ltitle or "", "description": ldesc or ""}
+        if thumb:
+            item["thumbnail"] = base64.b64encode(thumb).decode()
+        out.append(item)
+    return {"ok": True, "account": account, "jid": jid, "messages": out, "has_earlier": has_earlier}
+
+
+def avatars(args: dict) -> dict:
+    account = _account(args)
+    jids = [j for j in (args.get("jids") or [])[:MAX_AVATARS] if _jid(j)] if isinstance(args.get("jids"), list) else []
+    if not account:
+        return {"ok": False, "error": "account must be business or personal"}
+    found: dict[str, str | None] = {}
+    for jid in jids:
+        try:
+            data = (COPY_ROOT / account / "avatars" / f"{jid}.jpg").read_bytes()
+        except OSError:
+            data = b""
+        found[jid] = base64.b64encode(data).decode() if data else None
+    return {"ok": True, "account": account, "avatars": found}
+
+
+def pin(args: dict) -> dict:
+    account, jid = _account(args), _jid(args.get("jid"))
+    if not account or not jid:
+        return {"ok": False, "error": "account and jid are required"}
+    pins = _app_pins()
+    pins[account] = [j for j in pins[account] if j != jid]
+    if args.get("pinned") is True:
+        pins[account].insert(0, jid)
+    path = _pins_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(pins))
+    tmp.replace(path)
+    return {"ok": True, "account": account, "app_pins": pins[account]}
+
+
+COMMANDS = {"whatsapp.chats": chats, "whatsapp.messages": messages, "whatsapp.avatars": avatars, "whatsapp.pin": pin}

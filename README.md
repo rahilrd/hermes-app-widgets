@@ -165,6 +165,9 @@ commands that change state are refused from messaging platforms.
 | `photos.pending` | | `requests` [{`id`, `args`}]: `phone_photos` calls still waiting (1.7.0) |
 | `photos.answer` | `request_id`, `photos` [{`id`, `taken`, `kind`, `favorite`, `width`, `height`, `lat`, `lon`, `labels`, `jpeg` base64}] or `error` (`no_access`, `not_found`) | `ok`, `saved`: the first answer wins |
 | `usage` | `refresh?` | `as_of`, `cached`, `services` [{`id`, `state`, `reason`, `read_at`, spend, limit, balance, windows, tokens}]: OpenRouter (`OPENROUTER_API_KEY`), Anthropic (`ANTHROPIC_ADMIN_API_KEY`), Codex's own logs, Claude Code through `claude_code_usage.py`, cached 15 minutes (1.8.0, `usage.py`; the app's `docs/usage.md`) |
+| `whatsapp.chats` | `account` (`business`/`personal`), `limit?` | `chats` [{`jid`, `name`, `group`, `time`, `last`, `last_from_me`, `last_sender`, `pinned`, `archived`, `muted`, `avatar`}], `app_pins`: the person's WhatsApp list read-only from a bridge copy at `HQ_WHATSAPP_COPY` (default `/Users/Shared/hermes-wa/<account>/`), or `not_set_up` (1.9.0, `whatsapp.py`; the app's `docs/tasks.md` §8.2) |
+| `whatsapp.messages` | `account`, `jid`, `limit?`, `before?` | `messages` [{`id`, `time`, `from_me`, `sender`, `text`, `kind`, `filename?`, `transcript?`, `quoted?`, `link?`, `thumbnail?`}], `has_earlier` (1.9.0) |
+| `whatsapp.avatars` / `whatsapp.pin` | `account`, `jids` / `account`, `jid`, `pinned` | profile photos as base64 / the app's pins, kept in the plugin's data folder (1.9.0) |
 
 ### Which app sent a turn
 

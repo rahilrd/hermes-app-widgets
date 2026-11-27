@@ -1,0 +1,94 @@
+"""``/app-widgets whatsapp.*`` (whatsapp.py): reads a made-up copy of a WhatsApp bridge's store, names
+chats the way WhatsApp does, keeps WhatsApp's order and flags, carries replies, links and photos, keeps
+the app's pins, and is never offered to a messaging platform."""
+from __future__ import annotations
+
+import base64
+import sqlite3
+
+import pytest
+
+from harness import plugin_module
+
+
+@pytest.fixture
+def wa(hermes, tmp_path, monkeypatch):
+    module = plugin_module("whatsapp")
+    root = tmp_path / "copy"
+    (root / "business" / "avatars").mkdir(parents=True)
+    con = sqlite3.connect(root / "business" / "messages.db")
+    con.executescript("""
+        create table chats (jid text primary key, name text, last_message_time timestamp);
+        create table messages (id text, chat_jid text, sender text, content text, timestamp timestamp, is_from_me boolean,
+            media_type text, filename text, url text, media_key blob, file_sha256 blob, file_enc_sha256 blob, file_length integer);
+        create table message_extras (id text, chat_jid text, quoted_id text, quoted_sender text, quoted_text text,
+            link_url text, link_title text, link_description text, thumbnail blob);
+        insert into chats values ('111@lid', '111', '2026-11-27 17:00:00+08:00');
+        insert into chats values ('222@g.us', 'Site Team', '2026-11-27 16:00:00+08:00');
+        insert into chats values ('333@lid', '333', '2026-11-27 15:00:00+08:00');
+        insert into messages values ('m1', '111@lid', '111', 'Which gate?', '2026-11-27 17:00:00+08:00', 0, '', '', '', null, null, null, 0);
+        insert into messages values ('m0', '111@lid', '999', 'Lorry at 9?', '2026-11-27 16:50:00+08:00', 1, '', '', '', null, null, null, 0);
+        insert into messages values ('g1', '222@g.us', '111', '', '2026-11-27 16:00:00+08:00', 0, 'audio', 'a.ogg', '', null, null, null, 0);
+        update messages set content = '[voice note] Ceiling done' where id = 'g1';
+        insert into message_extras values ('m1', '111@lid', 'm0', '999', 'Lorry at 9?', 'https://example.com', 'Map', 'Gates', x'FFD8');
+    """)
+    con.commit()
+    con.close()
+    names = sqlite3.connect(root / "business" / "whatsapp.db")
+    names.executescript("""
+        create table whatsmeow_contacts (our_jid text, their_jid text, first_name text, full_name text, push_name text,
+            business_name text, redacted_phone text);
+        create table whatsmeow_lid_map (lid text primary key, pn text);
+        create table whatsmeow_chat_settings (our_jid text, chat_jid text, muted_until bigint, pinned boolean, archived boolean);
+        insert into whatsmeow_contacts values ('me', '6591234567@s.whatsapp.net', 'Ah', 'Alex Tan', 'AS', '', '');
+        insert into whatsmeow_lid_map values ('111', '6591234567');
+        insert into whatsmeow_chat_settings values ('me', '333@lid', 0, 1, 0);
+        insert into whatsmeow_chat_settings values ('me', '222@g.us', -1, 0, 1);
+    """)
+    names.commit()
+    names.close()
+    (root / "business" / "avatars" / "111@lid.jpg").write_bytes(b"\xff\xd8photo")
+    (root / "business" / "avatars" / "333@lid.jpg").write_bytes(b"")
+    monkeypatch.setattr(module, "COPY_ROOT", root)
+    return module
+
+
+def test_the_list_carries_names_flags_and_last_messages(wa):
+    answer = wa.chats({"account": "business"})
+    chats = {c["jid"]: c for c in answer["chats"]}
+    assert [c["jid"] for c in answer["chats"]] == ["111@lid", "222@g.us", "333@lid"]
+    assert chats["111@lid"]["name"] == "Alex Tan"
+    assert chats["111@lid"]["last"] == "Which gate?"
+    assert chats["111@lid"]["avatar"] is not None
+    assert chats["333@lid"]["avatar"] is None  # an empty file means no photo
+    assert chats["333@lid"]["pinned"] and not chats["333@lid"]["archived"]
+    assert chats["222@g.us"]["archived"] and chats["222@g.us"]["muted"]
+    assert chats["222@g.us"]["last"] == "Voice note: Ceiling done"
+    assert chats["222@g.us"]["last_sender"] == "Alex Tan"
+
+
+def test_messages_carry_replies_links_and_transcripts(wa):
+    messages = wa.messages({"account": "business", "jid": "111@lid"})["messages"]
+    assert [m["id"] for m in messages] == ["m0", "m1"]
+    reply = messages[1]
+    assert reply["quoted"] == {"id": "m0", "text": "Lorry at 9?", "sender": None}
+    assert reply["link"]["title"] == "Map"
+    assert base64.b64decode(reply["thumbnail"]) == b"\xff\xd8"
+    voice = wa.messages({"account": "business", "jid": "222@g.us"})["messages"][0]
+    assert voice["kind"] == "audio" and voice["transcript"] == "Ceiling done" and voice["text"] == ""
+
+
+def test_avatars_and_pins(wa):
+    found = wa.avatars({"account": "business", "jids": ["111@lid", "333@lid", "not a jid"]})["avatars"]
+    assert base64.b64decode(found["111@lid"]) == b"\xff\xd8photo"
+    assert found["333@lid"] is None and "not a jid" not in found
+    assert wa.pin({"account": "business", "jid": "333@lid", "pinned": True})["app_pins"] == ["333@lid"]
+    assert wa.pin({"account": "business", "jid": "111@lid", "pinned": True})["app_pins"] == ["111@lid", "333@lid"]
+    assert wa.chats({"account": "business"})["app_pins"] == ["111@lid", "333@lid"]
+    assert wa.pin({"account": "business", "jid": "111@lid", "pinned": False})["app_pins"] == ["333@lid"]
+
+
+def test_bad_input_is_refused_not_raised(wa):
+    assert wa.chats({"account": "work"})["ok"] is False
+    assert wa.messages({"account": "business", "jid": "x; drop table"})["ok"] is False
+    assert wa.chats({"account": "personal"})["error"] == "not_set_up"

@@ -25,7 +25,7 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 # Bumped when the one-time reminder (prompt.REMINDER) changes enough to send again.
 REMINDER_VERSION = 2
 OPS = ("create", "update", "resolve", "claim", "get")
@@ -1006,7 +1006,8 @@ class Widgets:
     # ---- the /app-widgets command
 
     COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status",
-                "photos.pending", "photos.answer", "usage")  # as in __init__
+                "photos.pending", "photos.answer", "usage",
+                "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin")  # as in __init__
 
     def phone_photos(self, args: Any, session_id: str = "", **_: Any) -> str:
         """The ``phone_photos`` tool (photos.py). A helper can be steered by what it reads, so the
@@ -1024,8 +1025,9 @@ class Widgets:
 
     def command(self, name: str, args: dict) -> dict:
         platform = (_session_env("HERMES_SESSION_PLATFORM") or "").lower()
-        # Usage is the owner's spend: never shown to a messaging platform.
-        if name in ("session", "client", "room", "keys.register", "keys.remove", "photos.answer", "usage") and platform and platform not in ("cli", "api_server"):
+        # Usage is the owner's spend and WhatsApp the owner's own messages: never shown to a messaging platform.
+        if (name in ("session", "client", "room", "keys.register", "keys.remove", "photos.answer", "usage")
+                or name.startswith("whatsapp.")) and platform and platform not in ("cli", "api_server"):
             return {"ok": False, "error": f"/app-widgets {name} is for the Hermes app, not {platform}"}
         if name == "session":
             # A Bot Mode chat has a runtime id (session.create's session_id) and the stored one its
@@ -1051,6 +1053,9 @@ class Widgets:
         if name == "usage":
             from . import usage
             return usage.report(refresh=args.get("refresh") is True)
+        if name.startswith("whatsapp."):
+            from . import whatsapp
+            return whatsapp.COMMANDS[name](args)
         if name == "room":
             room_id = str(args.get("room_id") or "")
             if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", room_id):
