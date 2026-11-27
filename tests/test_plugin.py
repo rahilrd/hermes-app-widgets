@@ -56,7 +56,7 @@ def test_the_manifest_matches_the_code(hermes):
         from yaml import safe_load
     manifest = safe_load((PLUGIN / "plugin.yaml").read_text())
     assert manifest["version"] == plugin_module("core").VERSION
-    assert set(manifest["provides_tools"]) == {"widget", "widget_examples"}
+    assert set(manifest["provides_tools"]) == {"widget", "widget_examples", "phone_photos"}
 
 
 def test_the_spec_is_the_one_the_app_bundles():

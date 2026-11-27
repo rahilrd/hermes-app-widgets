@@ -8,13 +8,13 @@ refreshes it; never edit the copy).
 
 ## Install
 
-Published to [vburojevic/hermes-app-widgets](https://github.com/vburojevic/hermes-app-widgets)
+Published to [rahilrd/hermes-app-widgets](https://github.com/rahilrd/hermes-app-widgets)
 (`Scripts/publish-widgets-plugin.sh`). Install it like `hermes-app-push`, in the root **and every
 profile** (each Bot is a profile with its own plugins):
 
 ```sh
-hermes plugins install vburojevic/hermes-app-widgets --enable
-for p in $(ls ~/.hermes/profiles 2>/dev/null); do hermes -p "$p" plugins install vburojevic/hermes-app-widgets --enable; done
+hermes plugins install rahilrd/hermes-app-widgets --enable
+for p in $(ls ~/.hermes/profiles 2>/dev/null); do hermes -p "$p" plugins install rahilrd/hermes-app-widgets --enable; done
 ```
 
 - Hooks and the command take effect at once. The tools and the prompt section apply from each
@@ -44,6 +44,7 @@ Settings (`config.yaml`, `plugins.entries.hermes-app-widgets.settings`):
 | `pre_gateway_dispatch` | Plain answers on messaging platforms ("check tomatoes") |
 | `subagent_start` | Notes helpers' sessions: helpers and sub-agents get no widgets |
 | `register_command("app-widgets")` | The app's channel to the plugin (see App protocol) |
+| `register_tool("phone_photos", toolset="phone")` | 1.7.0: `action` `search` or `get`. Finds photos on the person's iPhone by asking the app, waits up to 25 s, saves the pictures as owner-only files under `~/.hermes/widgets/photos/` (`photos.py`, the app's `docs/photos.md`) |
 
 `widget` results are pinned in `tools.budget_config.PINNED_THRESHOLDS`, the way Hermes pins
 `read_file`, so they're never spilled to a file. Hermes would otherwise store a large result as a
@@ -161,6 +162,8 @@ commands that change state are refused from messaging platforms.
 | `keys.remove` | `device_id` | `removed` |
 | `keys.list` | | `devices` (ids, names, fingerprints) |
 | `status` | | `version`, `spec`, `widgets`, `keys`, `validator`, settings |
+| `photos.pending` | | `requests` [{`id`, `args`}]: `phone_photos` calls still waiting (1.7.0) |
+| `photos.answer` | `request_id`, `photos` [{`id`, `taken`, `kind`, `favorite`, `width`, `height`, `lat`, `lon`, `labels`, `jpeg` base64}] or `error` (`no_access`, `not_found`) | `ok`, `saved`: the first answer wins |
 
 ### Which app sent a turn
 

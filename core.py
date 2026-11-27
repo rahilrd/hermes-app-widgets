@@ -19,13 +19,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import fallback, parsers, rewrite, signing
+from . import fallback, parsers, photos, rewrite, signing
 from .store import Store
 from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 # Bumped when the one-time reminder (prompt.REMINDER) changes enough to send again.
 REMINDER_VERSION = 2
 OPS = ("create", "update", "resolve", "claim", "get")
@@ -132,6 +132,7 @@ class Widgets:
         self._profile = profile
         self._subagents: set[str] = set()
         self._ancestors: dict[str, tuple[str, ...]] = {}
+        self.photos = photos.Photos(self.store)
 
     # ---- settings
 
@@ -1004,11 +1005,26 @@ class Widgets:
 
     # ---- the /app-widgets command
 
-    COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status")  # as in __init__
+    COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status",
+                "photos.pending", "photos.answer")  # as in __init__
+
+    def phone_photos(self, args: Any, session_id: str = "", **_: Any) -> str:
+        """The ``phone_photos`` tool (photos.py). A helper can be steered by what it reads, so the
+        person's photos stay with the main conversation."""
+        try:
+            if self.session(session_id).subagent:
+                result = {"ok": False, "error": "subagent",
+                          "note": "Only the main conversation can use the user's photos. Report back instead."}
+            else:
+                result = self.photos.call(args)
+        except Exception:  # never raise into the agent loop
+            logger.warning("widgets: phone_photos failed", exc_info=True)
+            result = {"ok": False, "error": "unavailable", "note": "The photos couldn't be reached. Tell the user."}
+        return _dump(result)
 
     def command(self, name: str, args: dict) -> dict:
         platform = (_session_env("HERMES_SESSION_PLATFORM") or "").lower()
-        if name in ("session", "client", "room", "keys.register", "keys.remove") and platform and platform not in ("cli", "api_server"):
+        if name in ("session", "client", "room", "keys.register", "keys.remove", "photos.answer") and platform and platform not in ("cli", "api_server"):
             return {"ok": False, "error": f"/app-widgets {name} is for the Hermes app, not {platform}"}
         if name == "session":
             # A Bot Mode chat has a runtime id (session.create's session_id) and the stored one its
@@ -1066,6 +1082,10 @@ class Widgets:
         if name == "keys.list":
             return {"ok": True, "devices": [{"device_id": k, "name": v.get("name"), "fingerprint": v.get("fingerprint"),
                                              "registered_at": v.get("registered_at")} for k, v in self.store.keys().items()]}
+        if name == "photos.pending":
+            return self.photos.pending()
+        if name == "photos.answer":
+            return self.photos.answer(args)
         if name == "status":
             try:
                 import jsonschema  # noqa: F401
