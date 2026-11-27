@@ -144,3 +144,11 @@ def test_recheck_refuses_bad_input_without_writing(wa, tmp_path, monkeypatch):
         assert wa.recheck(args)["ok"] is False
     assert list(folder.iterdir()) == []
     assert wa.recheck({"account": "business", "jids": [f"{n}@lid" for n in range(60)]})["ok"] is True
+
+
+def test_mentions_show_names_and_the_own_number_as_you(wa):
+    """28 Nov 2026: a group message read "@181750802206962 could we do This" (Rahil's own number)."""
+    assert wa._mentions("@1110000 could we do this? cc @6591234567 and @12345678", {"1110000": "Alex Tan", "6591234567": "Alex Tan"},
+                        {"9990000"}) == "@Alex Tan could we do this? cc @Alex Tan and @12345678"
+    assert wa._mentions("@9990000 see this", {}, {"9990000"}) == "@You see this"
+    assert wa._mentions("no mention, 2026", {}, set()) == "no mention, 2026"

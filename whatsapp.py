@@ -12,6 +12,8 @@ copy or reaches WhatsApp. Pins made in the app are kept in the plugin's own data
 - ``whatsapp.messages {account, jid, limit, before}``: one chat's newest messages, oldest first.
 - ``whatsapp.avatars {account, jids}``: profile photos, base64.
 - ``whatsapp.pin {account, jid, pinned}``: pins or unpins a chat in the app.
+- Mentions (1.12.1): ``@<number>`` in a message shows as ``@<name>``, and the account's own number as ``@You``,
+  as WhatsApp shows them.
 - ``whatsapp.settle {account, jid, settled}`` (1.10.0): marks a chat as not needing the person now, or
   takes the mark off; answers the account's marks, ``{jid: ISO time}``. ``whatsapp.chats`` carries them
   as ``settled``, so every device the person uses agrees. From 1.12.0 it also says ``recheck: true``, so the
@@ -69,6 +71,30 @@ def _names(account: str, chats: sqlite3.Connection) -> dict[str, str]:
                              if pn in contacts})
             names.update(contacts)
     return names
+
+
+MENTION = re.compile(r"@(\d{6,20})\b")
+
+
+def _own(account: str) -> set[str]:
+    """The account's own number and LID (user parts), from the chat settings' ``our_jid`` and the LID map."""
+    path = COPY_ROOT / account / "whatsapp.db"
+    if not path.exists():
+        return set()
+    try:
+        with closing(_connect(path)) as wa:
+            own = {str(j).split("@")[0].split(":")[0] for (j,) in wa.execute("select distinct our_jid from whatsmeow_chat_settings") if j}
+            own |= {str(lid) for lid, pn in wa.execute("select lid, pn from whatsmeow_lid_map") if str(pn) in own}
+            return own
+    except sqlite3.Error:
+        return set()
+
+
+def _mentions(text: str, names: dict[str, str], own: set[str]) -> str:
+    """``@6591234567`` as ``@Ah Shee``, the account's own as ``@You``; an unknown number stays as it is."""
+    if "@" not in text:
+        return text
+    return MENTION.sub(lambda m: "@You" if m.group(1) in own else f"@{names[m.group(1)]}" if m.group(1) in names else m.group(0), text)
 
 
 def _settings(account: str) -> dict[str, tuple[bool, bool, bool]]:
@@ -166,6 +192,7 @@ def chats(args: dict) -> dict:
                     f"select *, row_number() over (partition by chat_jid order by timestamp desc) as rn "
                     f"from messages where chat_jid in ({marks})) where rn = 1", wanted):
                 last[chat] = (content, ts, me, kind, sender)
+    own = _own(account)
     out = []
     for jid, stored, last_time in rows:
         user = jid.split("@")[0]
@@ -176,7 +203,7 @@ def chats(args: dict) -> dict:
         out.append({
             "jid": jid, "name": name, "group": group,
             "time": _iso(ts or (str(last_time) if last_time else None)),
-            "last": _preview(kind, content), "last_from_me": bool(me),
+            "last": _mentions(_preview(kind, content), names, own), "last_from_me": bool(me),
             "last_sender": None if me or not group else names.get(str(sender or ""), sender),
             "pinned": pinned, "archived": archived, "muted": muted,
             "avatar": _avatar_stamp(account, jid),
@@ -205,9 +232,10 @@ def messages(args: dict) -> dict:
             f"from messages m {join} where m.chat_jid = ? and replace(m.timestamp, ' ', 'T') < ? "
             f"order by m.timestamp desc limit ?", (jid, before.replace(" ", "T"), limit)).fetchall()
         has_earlier = len(rows) == limit
+    own = _own(account)
     out = []
     for mid, sender, content, ts, me, kind, filename, qid, qsender, qtext, lurl, ltitle, ldesc, thumb in reversed(rows):
-        text = (content or "").strip()
+        text = _mentions((content or "").strip(), names, own)
         transcript = None
         if kind == "audio" and text.startswith("[voice note]"):
             transcript, text = text[len("[voice note]"):].strip() or None, ""
@@ -221,7 +249,7 @@ def messages(args: dict) -> dict:
         if transcript:
             item["transcript"] = transcript
         if qid:
-            item["quoted"] = {"id": qid, "text": qtext or "",
+            item["quoted"] = {"id": qid, "text": _mentions(qtext or "", names, own),
                               "sender": names.get(str(qsender or ""), None) if qsender else None}
         if lurl:
             item["link"] = {"url": lurl, "title": ltitle or "", "description": ldesc or ""}
