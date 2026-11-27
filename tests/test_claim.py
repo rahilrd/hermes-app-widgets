@@ -78,6 +78,17 @@ def test_expiry_uses_the_gateway_clock(widgets, clock):
     assert result["result"] == "expired" and result["expires_at"] == "2026-10-17T12:00:00-04:00"
 
 
+def test_a_question_never_expires_and_hands_over_its_note(widgets, clock):
+    payload = example("choice-2")  # carries expires_at
+    assert payload.get("expires_at")
+    widget = make(widgets, payload)
+    clock.now = clock.now.replace(year=2027)  # long past expires_at
+    values = {"selected": [payload["options"][0]["id"]], "note": "  Window seat please  "}
+    result = claim(widgets, id=widget["id"], rev=1, action="answer", mid="m-late", values=values)
+    assert result["result"] == "ok" and result["note"] == "Window seat please"
+    assert "note" not in claim(widgets, id=widget["id"], rev=1, action="answer", mid="m-2", values={})
+
+
 def p256_key():
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec

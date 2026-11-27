@@ -171,6 +171,8 @@ commands that change state are refused from messaging platforms.
 | `whatsapp.settle` | `account`, `jid`, `settled` | `settled` {jid: ISO time}: chats the person said don't need them now, kept beside the pins so every device agrees (1.10.0) |
 | `whatsapp.recheck` | `account`, `jids` (1 to 60), `reason?` (`row`, `chat`, `all`) | `asked_at`: writes one request file `<utc stamp>-<8 hex>.json` ({account, jids, asked_at}, mode 0660) into the watcher's folder (`HQ_WHATSAPP_REQUESTS`, default `/Users/Shared/hermes-wa-watch/requests`) so Watchman reads those chats afresh; `not_set_up` when the folder is missing or unwritable (1.12.0); `whatsapp.chats` then also answers `recheck: true` |
 
+Questions (1.12.2): a `choice` or `form` never expires. `claim` takes an answer to one whatever its `expires_at` says (approvals keep their expiry), and the prompt tells agents not to set one. An answer's `values.note` (the app's Add a Note field) comes back on the `ok` claim as `note`, trimmed and cut at 500 characters.
+
 Mentions (1.12.1): `@<number>` in a message, the last-message preview or a quoted message shows as `@<name>`, and the account's own number and LID (from the chat settings' `our_jid` and the LID map) as `@You`.
 | `reports.projects` / `reports.project` | none / `action` (`pin`, `unpin`, `rename`, `merge`, `unmerge`, `hide`, `show`), `name`, `value?` | `pins` [name], `renames` {original: shown}, `merges` {from: into}, `hidden` [name]: how the app shows Reports → Projects, one file in the plugin's data folder; names ≤ 120 characters, no control characters, ≤ 500 each (1.11.0, `report_projects.py`) |
 

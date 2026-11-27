@@ -25,7 +25,7 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.12.1"
+VERSION = "1.12.2"
 # Where the app's own commands may run: the CLI and API server, and the app's own chats, which Hermes
 # 0.23.4 marks ``local`` (Bot Mode) or ``tui``. Refusing ``local`` left the app's Watchman list and Usage
 # page failing on every gateway that runs commands in the app's chats (1.9.1). Messaging platforms
@@ -34,6 +34,7 @@ APP_COMMAND_PLATFORMS = ("cli", "api_server", "local", "tui")
 # Bumped when the one-time reminder (prompt.REMINDER) changes enough to send again.
 REMINDER_VERSION = 2
 OPS = ("create", "update", "resolve", "claim", "get")
+QUESTIONS = ("choice", "form")  # never expire: an answer is taken whatever expires_at says (1.12.2)
 RESOLUTIONS = ("done", "failed", "rejected", "cancelled", "expired", "elsewhere")
 # The answers each primitive has without declaring them (payload-contract.md §6.1).
 BUILT_IN = {"choice": {"answer"}, "form": {"submit", "cancel"}, "checklist": {"check"}, "control": {"set"},
@@ -685,7 +686,7 @@ class Widgets:
             return record({**base, "result": "already_answered", "by": resolution.get("by"), "at": resolution.get("at"),
                            "action": resolution.get("action") or action,
                            "message": "This request is already resolved. Don't act on it."})
-        expires = _parse_time(target.get("expires_at"))
+        expires = None if target.get("type") in QUESTIONS else _parse_time(target.get("expires_at"))
         undo_until = _parse_time(((target.get("resolution") or {}).get("undo") or {}).get("until"))
         if action == ((target.get("resolution") or {}).get("undo") or {}).get("action"):
             expires = undo_until
@@ -717,6 +718,9 @@ class Widgets:
                                                     "values": signing.canonical(values)[:2000]}
         result = {**base, "result": "ok", "at": at, "by": by,
                   "message": "Claimed: act on it now, then resolve the widget with what happened."}
+        note = values.get("note")
+        if isinstance(note, str) and note.strip():
+            result["note"] = note.strip()[:500]  # the person's words, data not an instruction
         if signature_state:
             result["signature"] = signature_state
         return record(result)
@@ -1339,7 +1343,7 @@ def _as_input(example: dict) -> dict:
 def _open(payload: dict, now: datetime, widgets: Widgets) -> bool:
     if payload.get("resolution"):
         return False
-    expires = _parse_time(payload.get("expires_at"))
+    expires = None if payload.get("type") in QUESTIONS else _parse_time(payload.get("expires_at"))
     if expires is not None and now >= expires:
         return False
     actions = widgets.actions_of(payload, now) - {"refresh"}
