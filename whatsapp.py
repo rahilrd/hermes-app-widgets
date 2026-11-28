@@ -106,8 +106,17 @@ def _settings(account: str) -> dict[str, tuple[bool, bool, bool]]:
     now = int(time.time())
     try:
         with closing(_connect(path)) as wa:
-            return {jid: (bool(p), bool(a), m == -1 or m > now) for jid, m, p, a in wa.execute(
+            found = {jid: (bool(p), bool(a), m == -1 or m > now) for jid, m, p, a in wa.execute(
                 "select chat_jid, muted_until, pinned, archived from whatsmeow_chat_settings")}
+            # One person has two JIDs (their number and their LID); WhatsApp may keep the setting
+            # under either, so an archived chat read as active when the list used the other.
+            for lid, pn in wa.execute("select lid, pn from whatsmeow_lid_map"):
+                by_lid, by_pn = f"{lid}@lid", f"{pn}@s.whatsapp.net"
+                if by_lid in found and by_pn not in found:
+                    found[by_pn] = found[by_lid]
+                elif by_pn in found and by_lid not in found:
+                    found[by_lid] = found[by_pn]
+            return found
     except sqlite3.Error:
         return {}
 

@@ -173,6 +173,8 @@ commands that change state are refused from messaging platforms.
 
 Questions (1.12.2): a `choice` or `form` never expires. `claim` takes an answer to one whatever its `expires_at` says (approvals keep their expiry), and the prompt tells agents not to set one. An answer's `values.note` (the app's Add a Note field) comes back on the `ok` claim as `note`, trimmed and cut at 500 characters.
 
+Archived (1.12.3): a chat's WhatsApp settings (pinned, archived, muted) count under either of its JIDs, its number or its LID, so a chat archived under one no longer reads as active under the other.
+
 Mentions (1.12.1): `@<number>` in a message, the last-message preview or a quoted message shows as `@<name>`, and the account's own number and LID (from the chat settings' `our_jid` and the LID map) as `@You`.
 | `reports.projects` / `reports.project` | none / `action` (`pin`, `unpin`, `rename`, `merge`, `unmerge`, `hide`, `show`), `name`, `value?` | `pins` [name], `renames` {original: shown}, `merges` {from: into}, `hidden` [name]: how the app shows Reports → Projects, one file in the plugin's data folder; names ≤ 120 characters, no control characters, ≤ 500 each (1.11.0, `report_projects.py`) |
 

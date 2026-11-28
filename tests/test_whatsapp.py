@@ -68,6 +68,16 @@ def test_the_list_carries_names_flags_and_last_messages(wa):
     assert chats["222@g.us"]["last_sender"] == "Alex Tan"
 
 
+def test_a_chat_archived_under_its_other_jid_reads_archived(wa):
+    # WhatsApp kept the setting under the number; the list knows the chat by its LID.
+    con = sqlite3.connect(wa.COPY_ROOT / "business" / "whatsapp.db")
+    con.execute("insert into whatsmeow_chat_settings values ('me', '6591234567@s.whatsapp.net', 0, 0, 1)")
+    con.commit()
+    con.close()
+    chats = {c["jid"]: c for c in wa.chats({"account": "business"})["chats"]}
+    assert chats["111@lid"]["archived"]
+
+
 def test_messages_carry_replies_links_and_transcripts(wa):
     messages = wa.messages({"account": "business", "jid": "111@lid"})["messages"]
     assert [m["id"] for m in messages] == ["m0", "m1"]
