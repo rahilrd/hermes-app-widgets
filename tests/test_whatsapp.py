@@ -142,6 +142,11 @@ def test_recheck_writes_one_request_file(wa, tmp_path, monkeypatch):
     assert path.name.endswith(".json") and len(path.stem.rsplit("-", 1)[1]) == 8
     assert path.stat().st_mode & 0o777 == 0o660
     assert json.loads(path.read_text()) == {"account": "business", "jids": ["111@lid", "222@g.us"], "asked_at": answer["asked_at"]}
+    # 1.12.4: Stop marks its request so the watcher drops this account's Rechecks still waiting.
+    path.unlink()
+    stopped = wa.recheck({"account": "personal", "jids": ["333@lid"], "reason": "stop"})
+    (path,) = folder.iterdir()
+    assert json.loads(path.read_text()) == {"account": "personal", "jids": ["333@lid"], "asked_at": stopped["asked_at"], "stop": True}
 
 
 def test_recheck_refuses_bad_input_without_writing(wa, tmp_path, monkeypatch):

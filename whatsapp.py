@@ -35,7 +35,7 @@ from typing import Any
 COPY_ROOT = Path(os.environ.get("HQ_WHATSAPP_COPY") or "/Users/Shared/hermes-wa")
 REQUESTS = Path(os.environ.get("HQ_WHATSAPP_REQUESTS") or "/Users/Shared/hermes-wa-watch/requests")
 MAX_RECHECK = 60
-REASONS = ("row", "chat", "all")
+REASONS = ("row", "chat", "all", "stop")
 ACCOUNTS = ("business", "personal")
 JID = re.compile(r"[0-9A-Za-z.:_-]{1,64}@(s\.whatsapp\.net|lid|g\.us|broadcast|newsletter|bot)")
 MAX_CHATS = 300
@@ -317,7 +317,7 @@ def recheck(args: dict) -> dict:
     if not account or not isinstance(jids, list) or not 1 <= len(jids) <= MAX_RECHECK or not all(_jid(j) for j in jids):
         return {"ok": False, "error": f"account and 1 to {MAX_RECHECK} jids are required"}
     if args.get("reason") not in (None, *REASONS):
-        return {"ok": False, "error": "reason must be row, chat or all"}
+        return {"ok": False, "error": "reason must be row, chat, all or stop"}
     if not REQUESTS.is_dir() or not os.access(REQUESTS, os.W_OK):
         return {"ok": False, "error": "not_set_up", "note": "The WhatsApp watcher's requests folder is missing."}
     now = datetime.now(timezone.utc)
@@ -327,7 +327,10 @@ def recheck(args: dict) -> dict:
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o660)
         with os.fdopen(fd, "w") as out:
-            json.dump({"account": account, "jids": list(dict.fromkeys(jids)), "asked_at": asked_at}, out)
+            request = {"account": account, "jids": list(dict.fromkeys(jids)), "asked_at": asked_at}
+            if args.get("reason") == "stop":
+                request["stop"] = True  # the watcher drops this account's Rechecks still waiting
+            json.dump(request, out)
         os.chmod(tmp, 0o660)  # the umask can narrow the mode above
         tmp.replace(path)
     except OSError:
