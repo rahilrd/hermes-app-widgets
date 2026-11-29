@@ -136,6 +136,30 @@ def test_not_now_is_kept_beside_the_settles_until_its_time(wa):
     assert wa.chats({"account": "business"})["later"] == {}
 
 
+def test_the_settles_and_not_now_marks_come_from_one_read_of_the_file(wa, monkeypatch):
+    """Another device settles a chat between two reads of the file: a chat that was waiting (Not Now) must still
+    be in one list, never in neither, or it flashes back into Needs You until the next refresh."""
+    from datetime import datetime, timedelta, timezone
+    soon = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    wa.settle({"account": "business", "jid": "333@lid", "settled": False, "until": soon})
+    real = wa._settled_path()
+    reads = []
+
+    class Racing:
+        def read_text(self):
+            text = real.read_text()
+            reads.append(1)
+            if len(reads) == 1:  # right after the first read, another device settles the chat
+                monkeypatch.setattr(wa, "_settled_path", lambda: real)
+                wa.settle({"account": "business", "jid": "333@lid", "settled": True})
+            return text
+
+    monkeypatch.setattr(wa, "_settled_path", lambda: Racing())
+    answer = wa.chats({"account": "business"})
+    assert len(reads) == 1
+    assert "333@lid" in answer["settled"] or "333@lid" in answer["later"]
+
+
 def test_bad_input_is_refused_not_raised(wa):
     assert wa.chats({"account": "work"})["ok"] is False
     assert wa.messages({"account": "business", "jid": "x; drop table"})["ok"] is False

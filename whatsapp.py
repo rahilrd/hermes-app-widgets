@@ -168,25 +168,28 @@ def _settled_path() -> Path:
     return data_dir() / "whatsapp-settled.json"
 
 
-def _settled() -> dict[str, dict[str, str]]:
-    try:
-        data = json.loads(_settled_path().read_text())
-        return {a: {j: t for j, t in (data.get(a) or {}).items() if _jid(j) and isinstance(t, str)} for a in ACCOUNTS}
-    except (OSError, ValueError, AttributeError):
-        return {a: {} for a in ACCOUNTS}
-
-
-def _later() -> dict[str, dict[str, dict[str, str]]]:
-    """Not Now marks (1.13.0) still waiting, under ``later`` in the settle file: ``{account: {jid: {at, until}}}``."""
+def _marks() -> tuple[dict[str, dict[str, str]], dict[str, dict[str, dict[str, str]]]]:
+    """The settle marks and the Not Now marks (1.13.0, ``later``: ``{account: {jid: {at, until}}}``, those still
+    waiting), both from one read of the file. Two reads could straddle another device's settle, which moves
+    a chat from one list to the other, and show the chat in neither."""
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     try:
-        data = json.loads(_settled_path().read_text()).get("later") or {}
-        return {a: {j: {"at": m["at"], "until": m["until"]} for j, m in (data.get(a) or {}).items()
-                    if _jid(j) and isinstance(m, dict) and _when(m.get("at")) and _when(m.get("until")) and _when(m["until"]) > now}
-                for a in ACCOUNTS}
-    except (OSError, ValueError, AttributeError):
-        return {a: {} for a in ACCOUNTS}
+        data = json.loads(_settled_path().read_text())
+    except (OSError, ValueError):
+        data = {}
+    try:
+        settled = {a: {j: t for j, t in (data.get(a) or {}).items() if _jid(j) and isinstance(t, str)} for a in ACCOUNTS}
+    except AttributeError:
+        settled = {a: {} for a in ACCOUNTS}
+    try:
+        later = data.get("later") or {}
+        waiting = {a: {j: {"at": m["at"], "until": m["until"]} for j, m in (later.get(a) or {}).items()
+                       if _jid(j) and isinstance(m, dict) and _when(m.get("at")) and _when(m.get("until"))
+                       and _when(m["until"]) > now} for a in ACCOUNTS}
+    except AttributeError:
+        waiting = {a: {} for a in ACCOUNTS}
+    return settled, waiting
 
 
 def _when(value: Any):
@@ -276,8 +279,9 @@ def chats(args: dict) -> dict:
             "pinned": pinned, "archived": archived, "muted": muted,
             "avatar": _avatar_stamp(account, jid),
         })
-    return {"ok": True, "account": account, "chats": out, "app_pins": app_pins, "settled": _settled()[account],
-            "later": _later()[account], "recheck": True}
+    settled, later = _marks()
+    return {"ok": True, "account": account, "chats": out, "app_pins": app_pins, "settled": settled[account],
+            "later": later[account], "recheck": True}
 
 
 def messages(args: dict) -> dict:
@@ -374,7 +378,7 @@ def settle(args: dict) -> dict:
     stamp = lambda moment: moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")  # noqa: E731
     path = _settled_path()
     with _locked(path):
-        marks, later = _settled(), _later()
+        marks, later = _marks()
         marks[account].pop(jid, None)
         later[account].pop(jid, None)
         if args.get("settled") is True:
