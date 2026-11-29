@@ -25,7 +25,7 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.12.4"
+VERSION = "1.13.0"
 # Where the app's own commands may run: the CLI and API server, and the app's own chats, which Hermes
 # 0.23.4 marks ``local`` (Bot Mode) or ``tui``. Refusing ``local`` left the app's Watchman list and Usage
 # page failing on every gateway that runs commands in the app's chats (1.9.1). Messaging platforms
@@ -1034,11 +1034,16 @@ class Widgets:
         return _dump(result)
 
     def command(self, name: str, args: dict) -> dict:
-        platform = (_session_env("HERMES_SESSION_PLATFORM") or "").lower()
-        # Usage is the owner's spend and WhatsApp the owner's own messages: never shown to a messaging platform.
-        if (name in ("session", "client", "room", "keys.register", "keys.remove", "photos.answer", "usage")
-                or name.startswith(("whatsapp.", "reports."))) and platform and platform not in APP_COMMAND_PLATFORMS:
-            return {"ok": False, "error": f"/app-widgets {name} is for the Hermes app, not {platform}"}
+        platform = (_session_env("HERMES_SESSION_PLATFORM") or _session_env("HERMES_SESSION_SOURCE") or "").lower()
+        # App-only state, spend, photos, widgets, keys and WhatsApp: never exposed to messaging platforms.
+        app_only = (
+            name in ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list",
+                     "photos.pending", "photos.answer", "usage")
+            or name.startswith(("whatsapp.", "reports."))
+        )
+        if app_only and ((platform and platform not in APP_COMMAND_PLATFORMS)
+                         or (not platform and _session_env("HERMES_SESSION_CHAT_ID"))):
+            return {"ok": False, "error": f"/app-widgets {name} is for the Hermes app, not {platform or 'messaging'}"}
         if name == "session":
             # A Bot Mode chat has a runtime id (session.create's session_id) and the stored one its
             # agent runs under (stored_session_id); the call's bound session gives the stored one.

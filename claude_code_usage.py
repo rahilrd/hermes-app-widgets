@@ -38,7 +38,7 @@ def summarise(projects: Path, now: datetime) -> dict:
         except OSError:
             continue
         with lines:
-            for line in lines:
+            for lineno, line in enumerate(lines, 1):
                 if '"usage"' not in line or '"assistant"' not in line:
                     continue
                 try:
@@ -50,7 +50,8 @@ def summarise(projects: Path, now: datetime) -> dict:
                     continue
                 if at >= week:
                     # A streamed message repeats its usage on every line: the last one counts.
-                    seen[str(message.get("id") or entry.get("uuid"))] = (at, usage)
+                    key = message.get("id") or entry.get("uuid")
+                    seen[str(key) if key is not None else f"{path}:{lineno}"] = (at, usage)
     totals = {period: dict.fromkeys(FIELDS, 0) for period in ("day", "week")}
     for at, usage in seen.values():
         for name, field in FIELDS.items():

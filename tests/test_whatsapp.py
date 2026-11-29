@@ -109,6 +109,33 @@ def test_settled_chats_are_kept_and_listed(wa):
     assert wa.settle({"account": "business", "jid": "not a jid", "settled": True})["ok"] is False
 
 
+def test_not_now_is_kept_beside_the_settles_until_its_time(wa):
+    """Not Now (1.13.0): the chat waits until a time, not settled, in the same file as the settles."""
+    from datetime import datetime, timedelta, timezone
+    soon = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    answer = wa.settle({"account": "business", "jid": "333@lid", "settled": False, "until": soon})
+    assert answer["settled"] == {} and list(answer["later"]) == ["333@lid"]
+    assert answer["later"]["333@lid"]["until"].endswith("Z") and answer["later"]["333@lid"]["at"].endswith("Z")
+    assert wa.chats({"account": "business"})["later"] == answer["later"]
+    # A settle elsewhere keeps it; settling this chat, or bringing it back, clears it.
+    assert wa.settle({"account": "business", "jid": "111@lid", "settled": True})["later"] == answer["later"]
+    assert wa.settle({"account": "business", "jid": "333@lid", "settled": True})["later"] == {}
+    wa.settle({"account": "business", "jid": "333@lid", "settled": False, "until": soon})
+    assert wa.settle({"account": "business", "jid": "333@lid", "settled": False})["later"] == {}
+    assert wa.chats({"account": "business"})["settled"] == {"111@lid": wa.chats({"account": "business"})["settled"]["111@lid"]}
+    past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    assert wa.settle({"account": "business", "jid": "333@lid", "settled": False, "until": past})["ok"] is False
+    assert wa.settle({"account": "business", "jid": "333@lid", "settled": True, "until": soon})["ok"] is False
+    assert wa.settle({"account": "business", "jid": "333@lid", "settled": False, "until": "tomorrow"})["ok"] is False
+    # A mark whose time has passed is gone from the answers, without waiting for the next settle.
+    import json
+    wa.settle({"account": "business", "jid": "333@lid", "settled": False, "until": soon})
+    data = json.loads(wa._settled_path().read_text())
+    data["later"]["business"]["333@lid"]["until"] = past.replace("+00:00", "Z")
+    wa._settled_path().write_text(json.dumps(data))
+    assert wa.chats({"account": "business"})["later"] == {}
+
+
 def test_bad_input_is_refused_not_raised(wa):
     assert wa.chats({"account": "work"})["ok"] is False
     assert wa.messages({"account": "business", "jid": "x; drop table"})["ok"] is False

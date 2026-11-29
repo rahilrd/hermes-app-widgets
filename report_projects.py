@@ -49,11 +49,39 @@ def _read() -> dict:
 
 
 def _write(settings: dict) -> None:
+    import contextlib
+    import os
+    import tempfile
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(settings))
-    tmp.replace(path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w") as out:
+            json.dump(settings, out)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
+def _locked():
+    import contextlib
+    import fcntl
+    @contextlib.contextmanager
+    def _guard():
+        path = _path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".lock")
+        with lock_path.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    return _guard()
 
 
 def projects(args: dict) -> dict:
@@ -65,28 +93,37 @@ def project(args: dict) -> dict:
     if action not in ACTIONS or not name:
         return {"ok": False, "error": "action must be one of " + ", ".join(ACTIONS) + ", with a name"}
     value = args.get("value")
-    settings = _read()
-    if action in ("pin", "unpin"):
-        settings["pins"] = [n for n in settings["pins"] if n != name] + ([name] if action == "pin" else [])
-    elif action in ("hide", "show"):
-        settings["hidden"] = [n for n in settings["hidden"] if n != name] + ([name] if action == "hide" else [])
-    elif action == "rename":
-        settings["renames"].pop(name, None)
-        if value is not None:
-            shown = _name(value)
-            if not shown:
-                return {"ok": False, "error": "value must be a name of at most 120 characters"}
-            settings["renames"][name] = shown
-    elif action == "merge":
-        into = _name(value)
-        if not into or into == name:
-            return {"ok": False, "error": "value must name another project"}
-        settings["merges"][name] = into
-    else:
-        settings["merges"].pop(name, None)
-    if any(len(settings[key]) > MAX_ENTRIES for key in settings):
-        return {"ok": False, "error": f"at most {MAX_ENTRIES} entries each"}
-    _write(settings)
+    with _locked():
+        settings = _read()
+        if action in ("pin", "unpin"):
+            settings["pins"] = [n for n in settings["pins"] if n != name] + ([name] if action == "pin" else [])
+        elif action in ("hide", "show"):
+            settings["hidden"] = [n for n in settings["hidden"] if n != name] + ([name] if action == "hide" else [])
+        elif action == "rename":
+            settings["renames"].pop(name, None)
+            if value is not None:
+                shown = _name(value)
+                if not shown:
+                    return {"ok": False, "error": "value must be a name of at most 120 characters"}
+                settings["renames"][name] = shown
+        elif action == "merge":
+            into = _name(value)
+            if not into or into == name:
+                return {"ok": False, "error": "value must name another project"}
+            cursor, seen = into, {name}
+            while cursor in settings["merges"]:
+                if cursor in seen:
+                    return {"ok": False, "error": "merge would create a cycle"}
+                seen.add(cursor)
+                cursor = settings["merges"][cursor]
+            if cursor in seen:
+                return {"ok": False, "error": "merge would create a cycle"}
+            settings["merges"][name] = into
+        else:
+            settings["merges"].pop(name, None)
+        if any(len(settings[key]) > MAX_ENTRIES for key in settings):
+            return {"ok": False, "error": f"at most {MAX_ENTRIES} entries each"}
+        _write(settings)
     return {"ok": True, **settings}
 
 

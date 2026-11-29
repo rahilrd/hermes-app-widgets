@@ -18,12 +18,18 @@ copy or reaches WhatsApp. Pins made in the app are kept in the plugin's own data
   takes the mark off; answers the account's marks, ``{jid: ISO time}``. ``whatsapp.chats`` carries them
   as ``settled``, so every device the person uses agrees. From 1.12.0 it also says ``recheck: true``, so the
   app knows ``whatsapp.recheck`` is there without trying it.
+- Not Now (1.13.0): ``whatsapp.settle {account, jid, settled: false, until}`` keeps the chat out of the
+  person's Needs You until ``until`` (an ISO time), without settling it. It is kept in the same file
+  as the settle marks and answered beside them as ``later``, ``{jid: {at, until}}``, by
+  ``whatsapp.settle`` and ``whatsapp.chats``. Any settle call clears it; ``settled: false`` alone
+  brings the chat back now. Marks past their time are dropped.
 - ``whatsapp.recheck {account, jids, reason?}`` (1.12.0): asks Watchman to read these chats afresh. It
   writes one request file into ``REQUESTS`` for the watcher on the Mac, which wakes Watchman's job.
 """
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import re
@@ -170,11 +176,64 @@ def _settled() -> dict[str, dict[str, str]]:
         return {a: {} for a in ACCOUNTS}
 
 
+def _later() -> dict[str, dict[str, dict[str, str]]]:
+    """Not Now marks (1.13.0) still waiting, under ``later`` in the settle file: ``{account: {jid: {at, until}}}``."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    try:
+        data = json.loads(_settled_path().read_text()).get("later") or {}
+        return {a: {j: {"at": m["at"], "until": m["until"]} for j, m in (data.get(a) or {}).items()
+                    if _jid(j) and isinstance(m, dict) and _when(m.get("at")) and _when(m.get("until")) and _when(m["until"]) > now}
+                for a in ACCOUNTS}
+    except (OSError, ValueError, AttributeError):
+        return {a: {} for a in ACCOUNTS}
+
+
+def _when(value: Any):
+    """An ISO time with its zone, as an aware datetime, else None."""
+    from datetime import datetime
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else None
+
+
 def _write(path: Path, data: Any) -> None:
+    import tempfile
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data))
-    tmp.replace(path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w") as out:
+            json.dump(data, out)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
+def _locked(path: Path):
+    import fcntl
+    @contextlib.contextmanager
+    def _guard():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_suffix(path.suffix + ".lock")
+        with lock_path.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    return _guard()
+
+
+MAX_AVATAR_BYTES = 256 * 1024
+MAX_AVATARS_TOTAL_BYTES = 2 * 1024 * 1024
 
 
 def chats(args: dict) -> dict:
@@ -218,7 +277,7 @@ def chats(args: dict) -> dict:
             "avatar": _avatar_stamp(account, jid),
         })
     return {"ok": True, "account": account, "chats": out, "app_pins": app_pins, "settled": _settled()[account],
-            "recheck": True}
+            "later": _later()[account], "recheck": True}
 
 
 def messages(args: dict) -> dict:
@@ -274,9 +333,15 @@ def avatars(args: dict) -> dict:
     if not account:
         return {"ok": False, "error": "account must be business or personal"}
     found: dict[str, str | None] = {}
+    total = 0
     for jid in jids:
+        avatar_path = COPY_ROOT / account / "avatars" / f"{jid}.jpg"
+        data = b""
         try:
-            data = (COPY_ROOT / account / "avatars" / f"{jid}.jpg").read_bytes()
+            size = avatar_path.stat().st_size
+            if 0 < size <= MAX_AVATAR_BYTES and total + size <= MAX_AVATARS_TOTAL_BYTES:
+                data = avatar_path.read_bytes()
+                total += len(data)
         except OSError:
             data = b""
         found[jid] = base64.b64encode(data).decode() if data else None
@@ -287,11 +352,13 @@ def pin(args: dict) -> dict:
     account, jid = _account(args), _jid(args.get("jid"))
     if not account or not jid:
         return {"ok": False, "error": "account and jid are required"}
-    pins = _app_pins()
-    pins[account] = [j for j in pins[account] if j != jid]
-    if args.get("pinned") is True:
-        pins[account].insert(0, jid)
-    _write(_pins_path(), pins)
+    path = _pins_path()
+    with _locked(path):
+        pins = _app_pins()
+        pins[account] = [j for j in pins[account] if j != jid]
+        if args.get("pinned") is True:
+            pins[account].insert(0, jid)
+        _write(path, pins)
     return {"ok": True, "account": account, "app_pins": pins[account]}
 
 
@@ -299,13 +366,23 @@ def settle(args: dict) -> dict:
     account, jid = _account(args), _jid(args.get("jid"))
     if not account or not jid:
         return {"ok": False, "error": "account and jid are required"}
-    marks = _settled()
-    marks[account].pop(jid, None)
-    if args.get("settled") is True:
-        from datetime import datetime, timezone
-        marks[account][jid] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-    _write(_settled_path(), marks)
-    return {"ok": True, "account": account, "settled": marks[account]}
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    until = args.get("until")
+    if until is not None and (args.get("settled") is True or not _when(until) or _when(until) <= now):
+        return {"ok": False, "error": "until must be a future ISO time, with settled false"}
+    stamp = lambda moment: moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")  # noqa: E731
+    path = _settled_path()
+    with _locked(path):
+        marks, later = _settled(), _later()
+        marks[account].pop(jid, None)
+        later[account].pop(jid, None)
+        if args.get("settled") is True:
+            marks[account][jid] = stamp(now)
+        elif until is not None:
+            later[account][jid] = {"at": stamp(now), "until": stamp(_when(until))}
+        _write(path, {**marks, "later": later})
+    return {"ok": True, "account": account, "settled": marks[account], "later": later[account]}
 
 
 def recheck(args: dict) -> dict:
@@ -334,6 +411,8 @@ def recheck(args: dict) -> dict:
         os.chmod(tmp, 0o660)  # the umask can narrow the mode above
         tmp.replace(path)
     except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
         return {"ok": False, "error": "not_set_up", "note": "The WhatsApp watcher's requests folder can't be written."}
     return {"ok": True, "asked_at": asked_at}
 
