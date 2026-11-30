@@ -9,6 +9,8 @@ copy or reaches WhatsApp. Pins made in the app are kept in the plugin's own data
 
 - ``whatsapp.chats {account, limit}``: chats as WhatsApp orders them, with names, the last message,
   WhatsApp's pinned, archived and muted flags, and the app's pins.
+- Waiting On's Jev filter (1.16.0, waiting.py): each chat the person sent the last message of can carry
+  ``expects_reply``, ``expects_reply_conf``, ``job`` and ``work``, and the answer carries ``waiting``.
 - ``whatsapp.messages {account, jid, limit, before}``: one chat's newest messages, oldest first.
 - ``whatsapp.avatars {account, jids}``: profile photos, base64.
 - ``whatsapp.pin {account, jid, pinned}``: pins or unpins a chat in the app.
@@ -281,17 +283,19 @@ def chats(args: dict) -> dict:
         last: dict[str, tuple] = {}
         if wanted:
             marks = ",".join("?" * len(wanted))
-            for chat, content, ts, me, kind, sender in con.execute(
-                    f"select chat_jid, content, timestamp, is_from_me, media_type, sender from ("
+            for chat, content, ts, me, kind, sender, mid in con.execute(
+                    f"select chat_jid, content, timestamp, is_from_me, media_type, sender, id from ("
                     f"select *, row_number() over (partition by chat_jid order by timestamp desc) as rn "
                     f"from messages where chat_jid in ({marks})) where rn = 1", wanted):
-                last[chat] = (content, ts, me, kind, sender)
+                last[chat] = (content, ts, me, kind, sender, mid)
     own = _own(account)
     out = []
+    last_ids: dict[str, str] = {}
     for jid, stored, last_time in rows:
         user = jid.split("@")[0]
         name = names.get(user) or (stored if stored and not stored.isdigit() else None) or "+" + user
-        content, ts, me, kind, sender = last.get(jid, (None, None, False, None, None))
+        content, ts, me, kind, sender, mid = last.get(jid, (None, None, False, None, None, None))
+        last_ids[jid] = mid
         pinned, archived, muted = settings.get(jid, (False, False, False))
         if jid.endswith("@broadcast") and sender:
             # A broadcast list arrives under its own chat, which WhatsApp never archives or mutes: WhatsApp
@@ -311,8 +315,9 @@ def chats(args: dict) -> dict:
             **({"alt": alts[jid]} if jid in alts else {}),
         })
     settled, later = _marks()
+    from . import waiting
     return {"ok": True, "account": account, "chats": out, "app_pins": app_pins, "settled": settled[account],
-            "later": later[account], "recheck": True, "teach": True}
+            "later": later[account], "recheck": True, "teach": True, "waiting": waiting.annotate(account, out, last_ids)}
 
 
 def messages(args: dict) -> dict:
