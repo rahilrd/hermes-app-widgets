@@ -27,7 +27,7 @@ _widgets = None
 _ctx = None
 RESOLUTIONS = ("done", "failed", "rejected", "cancelled", "expired", "elsewhere")
 COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status",
-            "photos.pending", "photos.answer", "usage", "connections",
+            "photos.pending", "photos.answer", "usage", "connections", "open",
             "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin", "whatsapp.settle", "whatsapp.recheck", "whatsapp.teach",
             "reports.projects", "reports.project")
 

@@ -25,7 +25,7 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.18.0"
+VERSION = "1.19.0"
 # Where the app's own commands may run: the CLI and API server, and the app's own chats, which Hermes
 # 0.23.4 marks ``local`` (Bot Mode) or ``tui``. Refusing ``local`` left the app's Watchman list and Usage
 # page failing on every gateway that runs commands in the app's chats (1.9.1). Messaging platforms
@@ -34,6 +34,7 @@ APP_COMMAND_PLATFORMS = ("cli", "api_server", "local", "tui", "desktop")
 # Bumped when the one-time reminder (prompt.REMINDER) changes enough to send again.
 REMINDER_VERSION = 2
 OPS = ("create", "update", "resolve", "claim", "get")
+OPEN_LIMIT = 100  # /app-widgets open: the newest open question cards it lists
 QUESTIONS = ("choice", "form")  # never expire: an answer is taken whatever expires_at says (1.12.2)
 RESOLUTIONS = ("done", "failed", "rejected", "cancelled", "expired", "elsewhere")
 # The answers each primitive has without declaring them (payload-contract.md §6.1).
@@ -1015,9 +1016,38 @@ class Widgets:
     # ---- the /app-widgets command
 
     COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status",
-                "photos.pending", "photos.answer", "usage", "connections",
+                "photos.pending", "photos.answer", "usage", "connections", "open",
                 "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin", "whatsapp.settle", "whatsapp.recheck", "whatsapp.teach",
                 "reports.projects", "reports.project")  # as in __init__
+
+    def open_questions(self, limit: int = OPEN_LIMIT) -> dict:
+        """``/app-widgets open`` (1.19.0, read-only): every question card (choice, form) made for the app
+        by any Bot that nobody has answered, from the store itself, so a card buried under newer
+        messages still reaches Approvals. Its newest revision, the Bot, the chat or task, when it was
+        made; the newest ``limit``, oldest first, and how many more there are."""
+        now = self.clock()
+        found, replaced = [], set()
+        # ponytail: reads every stored widget on each call; keep an open-questions index if the store grows past a few thousand.
+        for path in self.store.dir.glob("w_*.json") if self.store.dir.exists() else ():
+            record = self.store._load(path)
+            if not isinstance(record, dict) or not record.get("revisions"):
+                continue
+            latest = record["revisions"][-1]
+            if latest.get("supersedes"):
+                replaced.add(latest["supersedes"])
+            if (record.get("parent") or not record.get("app") or record.get("type") not in QUESTIONS
+                    or latest.get("answer") or latest.get("submitted")
+                    or str(latest.get("rev")) in (record.get("answered") or {}) or not _open(latest, now, self)):
+                continue
+            found.append(record)
+        found = sorted((r for r in found if r["id"] not in replaced), key=lambda r: r.get("created_at") or 0)
+        shown = found[-limit:] if limit > 0 else []
+        return {"cards": [{"id": r["id"], "rev": r["revisions"][-1].get("rev"), "payload": r["revisions"][-1],
+                           "producer": r.get("producer") or {}, "session_id": r.get("session_id") or "",
+                           "chat_keys": r.get("chat_keys") or [], "task": r.get("task"), "platform": r.get("platform") or "",
+                           "created_at": rfc3339(datetime.fromtimestamp(r.get("created_at") or 0, timezone.utc))}
+                          for r in shown],
+                "more": len(found) - len(shown)}
 
     def phone_photos(self, args: Any, session_id: str = "", **_: Any) -> str:
         """The ``phone_photos`` tool (photos.py). A helper can be steered by what it reads, so the
@@ -1038,7 +1068,7 @@ class Widgets:
         # App-only state, spend, photos, widgets, keys and WhatsApp: never exposed to messaging platforms.
         app_only = (
             name in ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list",
-                     "photos.pending", "photos.answer", "usage", "connections")
+                     "photos.pending", "photos.answer", "usage", "connections", "open")
             or name.startswith(("whatsapp.", "reports."))
         )
         if app_only and ((platform and platform not in APP_COMMAND_PLATFORMS)
@@ -1071,6 +1101,8 @@ class Widgets:
         if name == "connections":
             from . import connections
             return connections.report()
+        if name == "open":
+            return {"ok": True, **self.open_questions()}
         if name.startswith("whatsapp."):
             from . import whatsapp
             return whatsapp.COMMANDS[name](args)

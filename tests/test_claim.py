@@ -255,3 +255,30 @@ def test_helpers_get_nothing(widgets):
         refused = call(widgets, {"op": "create", "payload": example("metric-1")}, session_id="sess-child")
     assert "helper" in refused["error"]
     assert widgets.prompt_section({"platform": "subagent", "session_id": "x"}) == ""
+
+
+def test_open_lists_every_unanswered_question_from_the_store(widgets, clock):
+    """/app-widgets open (1.19.0): every open choice or form made for the app, whatever the chat holds
+    now; an answered or replaced card, an approval and a messaging platform's card are left out."""
+    buried = choice(widgets)
+    clock.advance(seconds=60)
+    answered = choice(widgets)
+    claim(widgets, id=answered["id"], rev=1, action="answer", mid="m-1", values={"selected": ["ua1187"]})
+    def plain(name):  # the examples' bot: icons name a Bot of their own
+        return {k: v for k, v in example(name).items() if k != "icon"}
+    form = make(widgets, plain("form-1"), profile="ops", binding={"platform": "api_server", "session_id": "sess-ops"})
+    make(widgets, plain("approval-1"))
+    telegram = {"platform": "telegram", "session_id": "sess-tg", "chat_id": "42", "chat_type": "dm"}
+    make(widgets, example("choice-1"), binding=telegram)
+    with session(**APP, profile="hermes"):
+        listed = widgets.command("open", {})
+    assert listed["ok"] and listed["more"] == 0
+    cards = listed["cards"]
+    assert [c["id"] for c in cards] == [buried["id"], form["id"]]  # oldest first
+    assert cards[0]["payload"]["type"] == "choice" and cards[0]["rev"] == 1 and cards[0]["session_id"] == "sess-app"
+    assert cards[0]["producer"]["bot"] == "hermes" and cards[1]["producer"]["bot"] == "ops"
+    assert cards[0]["created_at"].endswith("+00:00")
+    assert [c["id"] for c in widgets.open_questions(limit=1)["cards"]] == [form["id"]]  # the newest when capped
+    assert widgets.open_questions(limit=1)["more"] == 1
+    with session(**telegram, profile="hermes"):
+        assert widgets.command("open", {})["ok"] is False  # never to a messaging platform
