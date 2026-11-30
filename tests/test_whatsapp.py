@@ -234,6 +234,23 @@ def test_teach_writes_a_lesson_request_and_refuses_bad_input(wa, tmp_path, monke
     assert wa.chats({"account": "business"})["teach"] is True
 
 
+def test_a_document_carries_its_copied_file_and_nothing_outside_its_chat(wa):
+    """File (1.13.3): the absolute path of a document's copied file, only inside that chat's folder."""
+    root = wa.COPY_ROOT / "business"
+    (root / "111@lid").mkdir()
+    (root / "111@lid" / "Quote R2.pdf").write_bytes(b"%PDF-1.4")
+    (root / "secret.txt").write_text("x")
+    con = sqlite3.connect(root / "messages.db")
+    con.execute("insert into messages values ('d1', '111@lid', '111', '', '2026-11-27 17:01:00+08:00', 0, 'document', 'Quote R2.pdf', '', null, null, null, 0)")
+    con.execute("insert into messages values ('d2', '111@lid', '111', '', '2026-11-27 17:02:00+08:00', 0, 'document', '../secret.txt', '', null, null, null, 0)")
+    con.execute("insert into messages values ('d3', '111@lid', '111', '', '2026-11-27 17:03:00+08:00', 0, 'document', 'Gone.pdf', '', null, null, null, 0)")
+    con.commit()
+    con.close()
+    found = {m["id"]: m for m in wa.messages({"account": "business", "jid": "111@lid"})["messages"]}
+    assert found["d1"]["file"] == str((root / "111@lid" / "Quote R2.pdf").resolve())
+    assert "file" not in found["d2"] and "file" not in found["d3"]
+
+
 def test_a_direct_chat_carries_the_persons_other_id(wa):
     chats = {c["jid"]: c for c in wa.chats({"account": "business"})["chats"]}
     assert chats["111@lid"]["alt"] == "6591234567@s.whatsapp.net"

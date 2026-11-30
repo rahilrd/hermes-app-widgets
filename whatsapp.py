@@ -29,6 +29,8 @@ copy or reaches WhatsApp. Pins made in the app are kept in the plugin's own data
   or didn't need them. It writes a request file like Recheck's, with ``teach: {needs, why}``; the watcher keeps
   it as a lesson for Jev and, for ``needs: true``, has Watchman read the chat again and write a draft.
   ``whatsapp.chats`` says ``teach: true``.
+- File (1.13.3): a document whose file the copy holds (``COPY_ROOT/<account>/<jid>/<filename>``) carries
+  ``file``, its absolute path on this Mac, so the app can open it through the gateway's file download.
 - Other id (1.13.2): a direct chat carries ``alt``, the same person's other JID (their number for a LID chat,
   their LID for a number chat), from the LID map, so the app finds a report filed under either.
 """
@@ -340,6 +342,9 @@ def messages(args: dict) -> dict:
         }
         if kind == "document" and filename:
             item["filename"] = filename
+            path = _copied_file(account, jid, filename)
+            if path:
+                item["file"] = path
         if transcript:
             item["transcript"] = transcript
         if qid:
@@ -351,6 +356,16 @@ def messages(args: dict) -> dict:
             item["thumbnail"] = base64.b64encode(thumb).decode()
         out.append(item)
     return {"ok": True, "account": account, "jid": jid, "messages": out, "has_earlier": has_earlier}
+
+
+def _copied_file(account: str, jid: str, filename: str) -> str | None:
+    """The copy's file for a message, when it is there and stays inside the chat's own folder."""
+    folder = (COPY_ROOT / account / jid).resolve()
+    try:
+        path = (folder / filename).resolve()
+    except (OSError, ValueError):
+        return None
+    return str(path) if path.parent == folder and path.is_file() else None
 
 
 def avatars(args: dict) -> dict:
