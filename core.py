@@ -25,7 +25,7 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.14.1"
+VERSION = "1.15.0"
 # Where the app's own commands may run: the CLI and API server, and the app's own chats, which Hermes
 # 0.23.4 marks ``local`` (Bot Mode) or ``tui``. Refusing ``local`` left the app's Watchman list and Usage
 # page failing on every gateway that runs commands in the app's chats (1.9.1). Messaging platforms
@@ -1015,7 +1015,7 @@ class Widgets:
     # ---- the /app-widgets command
 
     COMMANDS = ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list", "status",
-                "photos.pending", "photos.answer", "usage",
+                "photos.pending", "photos.answer", "usage", "connections",
                 "whatsapp.chats", "whatsapp.messages", "whatsapp.avatars", "whatsapp.pin", "whatsapp.settle", "whatsapp.recheck", "whatsapp.teach",
                 "reports.projects", "reports.project")  # as in __init__
 
@@ -1038,7 +1038,7 @@ class Widgets:
         # App-only state, spend, photos, widgets, keys and WhatsApp: never exposed to messaging platforms.
         app_only = (
             name in ("session", "client", "room", "get", "keys.register", "keys.remove", "keys.list",
-                     "photos.pending", "photos.answer", "usage")
+                     "photos.pending", "photos.answer", "usage", "connections")
             or name.startswith(("whatsapp.", "reports."))
         )
         if app_only and ((platform and platform not in APP_COMMAND_PLATFORMS)
@@ -1068,6 +1068,9 @@ class Widgets:
         if name == "usage":
             from . import usage
             return usage.report(refresh=args.get("refresh") is True)
+        if name == "connections":
+            from . import connections
+            return connections.report()
         if name.startswith("whatsapp."):
             from . import whatsapp
             return whatsapp.COMMANDS[name](args)
