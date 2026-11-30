@@ -150,6 +150,7 @@ in a sentence will do.
 | Something that must not be missed, an incident | `alert` | (sparingly) |
 | One question with set answers, times to pick, a rating | `choice` | prose questions with options |
 | Up to 3 follow-ups the person might ask next | `choice` with `style: suggestions` | a list of questions in prose |
+| Changes you propose to make (a memory tidy) for the person to pick | `choice` with `select: many`, each option a change with `kind` (add, update, merge, remove), `before`, `after` (≤ 1,000 each) and its reason in `detail` | one option per word change in `label` |
 | 2–5 things you need filled in | `form` | many questions in prose |
 | Permission for a real-world action | `approval` | a button, ever |
 | Proof that something was done, with undo | `receipt` | |

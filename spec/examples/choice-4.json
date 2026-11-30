@@ -1,0 +1,46 @@
+{
+  "type": "choice",
+  "v": 1,
+  "id": "w_memtidy1201",
+  "title": "Memory tidy",
+  "subtitle": "4 changes to my memory",
+  "icon": "brain",
+  "as_of": "2026-12-01T07:15:00+08:00",
+  "question": "Which of these changes should I make to my memory?",
+  "style": "list",
+  "select": "many",
+  "options": [
+    {
+      "id": "c1",
+      "label": "Update: where tasks live",
+      "kind": "update",
+      "before": "The user's tasks live in Todoist; add new tasks there and check it each morning.",
+      "after": "Open Loops is the one task list. Todoist is read-only now.",
+      "detail": "Todoist was retired last week."
+    },
+    {
+      "id": "c2",
+      "label": "Merge: two notes on the weekly report",
+      "kind": "merge",
+      "before": "The weekly report goes out on Monday. / Send the weekly report as one stack card.",
+      "after": "The weekly report goes out on Monday as one stack card.",
+      "detail": "Two entries say the same thing."
+    },
+    {
+      "id": "c3",
+      "label": "Remove: old setup steps",
+      "kind": "remove",
+      "before": "Setup: the bot was installed on 3 Nov; run the setup check again after each update.",
+      "detail": "Setup finished; this no longer guides anything."
+    },
+    {
+      "id": "c4",
+      "label": "Add: quiet hours",
+      "kind": "add",
+      "after": "No messages between 22:00 and 07:00 unless something is urgent.",
+      "detail": "Said twice this week, never saved."
+    }
+  ],
+  "note": "Only the changes you pick are made.",
+  "fallback_text": "Which of these changes should I make to my memory? 1) Update where tasks live: “Open Loops is the one task list. Todoist is read-only now.” 2) Merge the two notes on the weekly report. 3) Remove the old setup steps. 4) Add quiet hours: “No messages between 22:00 and 07:00 unless something is urgent.” Reply with the numbers you want."
+}

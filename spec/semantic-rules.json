@@ -186,7 +186,7 @@
     {
       "id": "choice.recommended",
       "types": "choice",
-      "rule": "At most one recommended option; preselected only with select many; times options are in time order.",
+      "rule": "At most one recommended option; preselected only with select many; times options are in time order; kind, before and after only with select many.",
       "example_error": "two recommended options",
       "where": "plugin"
     },

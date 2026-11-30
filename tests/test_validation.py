@@ -151,6 +151,14 @@ def test_semantic_rules(widgets):
     table = {"type": "table", "v": 1, "title": "Apps", "as_of": "2026-10-16T09:00:00+02:00",
              "columns": [{"key": "app", "label": "App"}], "rows": [{"app": "x", "chang": 1}]}
     assert 'did you mean "app"' not in error(table) and "isn't a column" in error(table)
+    # A review of changes (a memory tidy): kind, before and after only with select many.
+    review = {"type": "choice", "v": 1, "title": "Memory tidy", "as_of": "2026-10-16T09:00:00+02:00",
+              "question": "Which changes should I make?", "select": "many",
+              "options": [{"id": "c1", "label": "Update: tasks", "kind": "update", "before": "x" * 1000, "after": "y" * 1000,
+                           "detail": "Todoist is retired."}]}
+    assert error(review) == ""
+    assert "need select: many" in error({**review, "select": "one"})
+    assert "kind" in error({**review, "options": [{"id": "c1", "label": "A", "kind": "rename"}]})
 
 
 def test_warnings_are_returned_and_stored(widgets):

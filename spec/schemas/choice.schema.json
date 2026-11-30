@@ -213,6 +213,25 @@
               }
             ],
             "description": "style: times only: the slot’s start. The client groups slots by day in the reader’s time zone, shows the time, and disables slots already past."
+          },
+          "kind": {
+            "enum": [
+              "add",
+              "update",
+              "merge",
+              "remove"
+            ],
+            "description": "select: many only: the change this option proposes, for a review of changes (a memory tidy): add, update, merge or remove. The app opens such a card as a review page, one change at a time."
+          },
+          "before": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "select: many only: the text as it is now, for a proposed change (update, merge, remove). Shown in full on the review page as “Now”."
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "select: many only: the text after the change (add, update, merge). Shown in full on the review page as “New”; `detail` is the reason (“Why”)."
           }
         },
         "additionalProperties": false,
