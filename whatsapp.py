@@ -291,8 +291,15 @@ def chats(args: dict) -> dict:
     for jid, stored, last_time in rows:
         user = jid.split("@")[0]
         name = names.get(user) or (stored if stored and not stored.isdigit() else None) or "+" + user
-        pinned, archived, muted = settings.get(jid, (False, False, False))
         content, ts, me, kind, sender = last.get(jid, (None, None, False, None, None))
+        pinned, archived, muted = settings.get(jid, (False, False, False))
+        if jid.endswith("@broadcast") and sender:
+            # A broadcast list arrives under its own chat, which WhatsApp never archives or mutes: WhatsApp
+            # shows it in the sender's chat, so it takes that chat's flags and name.
+            own_chat = settings.get(f"{sender}@lid") or settings.get(f"{sender}@s.whatsapp.net")
+            if own_chat:
+                pinned, archived, muted = own_chat
+            name = names.get(str(sender)) or name
         group = jid.endswith("@g.us")
         out.append({
             "jid": jid, "name": name, "group": group,

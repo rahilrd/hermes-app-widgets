@@ -78,6 +78,23 @@ def test_a_chat_archived_under_its_other_jid_reads_archived(wa):
     assert chats["111@lid"]["archived"]
 
 
+def test_a_broadcast_list_follows_its_senders_archived_chat(wa):
+    # A seller's broadcast list arrives under its own @broadcast chat; WhatsApp shows it in his chat,
+    # which Rahil archived, so it must read archived (and carry his name) instead of needing him.
+    con = sqlite3.connect(wa.COPY_ROOT / "business" / "messages.db")
+    con.execute("insert into chats values ('555@broadcast', '111', '2026-11-27 18:00:00+08:00')")
+    con.execute("insert into messages values ('b1', '555@broadcast', '111', 'Stock list', '2026-11-27 18:00:00+08:00', 0, '', '', '', null, null, null, 0)")
+    con.commit()
+    con.close()
+    con = sqlite3.connect(wa.COPY_ROOT / "business" / "whatsapp.db")
+    con.execute("insert into whatsmeow_chat_settings values ('me', '111@lid', 0, 0, 1)")
+    con.commit()
+    con.close()
+    chats = {c["jid"]: c for c in wa.chats({"account": "business"})["chats"]}
+    assert chats["555@broadcast"]["archived"]
+    assert chats["555@broadcast"]["name"] == "Alex Tan"
+
+
 def test_messages_carry_replies_links_and_transcripts(wa):
     messages = wa.messages({"account": "business", "jid": "111@lid"})["messages"]
     assert [m["id"] for m in messages] == ["m0", "m1"]
