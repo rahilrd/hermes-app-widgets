@@ -212,6 +212,34 @@ def test_recheck_refuses_bad_input_without_writing(wa, tmp_path, monkeypatch):
     assert wa.recheck({"account": "business", "jids": [f"{n}@lid" for n in range(60)]})["ok"] is True
 
 
+def test_teach_writes_a_lesson_request_and_refuses_bad_input(wa, tmp_path, monkeypatch):
+    """Teach (1.13.2): a request file like Recheck's, carrying the person's lesson."""
+    folder = tmp_path / "requests"
+    folder.mkdir()
+    monkeypatch.setattr(wa, "REQUESTS", folder)
+    for args in ({"account": "business", "jid": "111@lid"}, {"account": "business", "jid": "111@lid", "needs": "yes"},
+                 {"account": "work", "jid": "111@lid", "needs": True}, {"account": "business", "jid": "x; rm", "needs": True},
+                 {"account": "business", "jid": "111@lid", "needs": True, "why": "x" * 201},
+                 {"account": "business", "jid": "111@lid", "needs": True, "why": 5}):
+        assert wa.teach(args)["ok"] is False
+    assert list(folder.iterdir()) == []
+    answer = wa.teach({"account": "business", "jid": "222@g.us", "needs": False, "why": " For the vendor "})
+    (path,) = folder.iterdir()
+    assert json.loads(path.read_text()) == {"account": "business", "jids": ["222@g.us"], "asked_at": answer["asked_at"],
+                                            "teach": {"needs": False, "why": "For the vendor"}}
+    path.unlink()
+    wa.teach({"account": "business", "jid": "111@lid", "needs": True, "why": "  "})
+    (path,) = folder.iterdir()
+    assert json.loads(path.read_text())["teach"] == {"needs": True}
+    assert wa.chats({"account": "business"})["teach"] is True
+
+
+def test_a_direct_chat_carries_the_persons_other_id(wa):
+    chats = {c["jid"]: c for c in wa.chats({"account": "business"})["chats"]}
+    assert chats["111@lid"]["alt"] == "6591234567@s.whatsapp.net"
+    assert "alt" not in chats["222@g.us"] and "alt" not in chats["333@lid"]
+
+
 def test_mentions_show_names_and_the_own_number_as_you(wa):
     """28 Nov 2026: a group message read "@181750802206962 could we do This" (Rahil's own number)."""
     assert wa._mentions("@1110000 could we do this? cc @6591234567 and @12345678", {"1110000": "Alex Tan", "6591234567": "Alex Tan"},

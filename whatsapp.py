@@ -25,6 +25,12 @@ copy or reaches WhatsApp. Pins made in the app are kept in the plugin's own data
   brings the chat back now. Marks past their time are dropped.
 - ``whatsapp.recheck {account, jids, reason?}`` (1.12.0): asks Watchman to read these chats afresh. It
   writes one request file into ``REQUESTS`` for the watcher on the Mac, which wakes Watchman's job.
+- ``whatsapp.teach {account, jid, needs, why?}`` (1.13.2): the person tells Watchman a chat did (``needs: true``)
+  or didn't need them. It writes a request file like Recheck's, with ``teach: {needs, why}``; the watcher keeps
+  it as a lesson for Jev and, for ``needs: true``, has Watchman read the chat again and write a draft.
+  ``whatsapp.chats`` says ``teach: true``.
+- Other id (1.13.2): a direct chat carries ``alt``, the same person's other JID (their number for a LID chat,
+  their LID for a number chat), from the LID map, so the app finds a report filed under either.
 """
 from __future__ import annotations
 
@@ -41,6 +47,7 @@ from typing import Any
 COPY_ROOT = Path(os.environ.get("HQ_WHATSAPP_COPY") or "/Users/Shared/hermes-wa")
 REQUESTS = Path(os.environ.get("HQ_WHATSAPP_REQUESTS") or "/Users/Shared/hermes-wa-watch/requests")
 MAX_RECHECK = 60
+MAX_WHY = 200
 REASONS = ("row", "chat", "all", "stop")
 ACCOUNTS = ("business", "personal")
 JID = re.compile(r"[0-9A-Za-z.:_-]{1,64}@(s\.whatsapp\.net|lid|g\.us|broadcast|newsletter|bot)")
@@ -101,6 +108,19 @@ def _mentions(text: str, names: dict[str, str], own: set[str]) -> str:
     if "@" not in text:
         return text
     return MENTION.sub(lambda m: "@You" if m.group(1) in own else f"@{names[m.group(1)]}" if m.group(1) in names else m.group(0), text)
+
+
+def _alts(account: str) -> dict[str, str]:
+    """A person's two JIDs, each to the other: ``<lid>@lid`` ↔ ``<number>@s.whatsapp.net``."""
+    path = COPY_ROOT / account / "whatsapp.db"
+    if not path.exists():
+        return {}
+    try:
+        with closing(_connect(path)) as wa:
+            pairs = [(f"{lid}@lid", f"{pn}@s.whatsapp.net") for lid, pn in wa.execute("select lid, pn from whatsmeow_lid_map")]
+    except sqlite3.Error:
+        return {}
+    return {**dict(pairs), **{pn: lid for lid, pn in pairs}}
 
 
 def _settings(account: str) -> dict[str, tuple[bool, bool, bool]]:
@@ -248,6 +268,7 @@ def chats(args: dict) -> dict:
         return {"ok": False, "error": "not_set_up", "note": f"No WhatsApp copy for {account} on this gateway."}
     limit = max(1, min(int(args.get("limit") or 200), MAX_CHATS))
     settings = _settings(account)
+    alts = _alts(account)
     app_pins = _app_pins()[account]
     with closing(_connect(path)) as con:
         names = _names(account, con)
@@ -278,10 +299,11 @@ def chats(args: dict) -> dict:
             "last_sender": None if me or not group else names.get(str(sender or ""), sender),
             "pinned": pinned, "archived": archived, "muted": muted,
             "avatar": _avatar_stamp(account, jid),
+            **({"alt": alts[jid]} if jid in alts else {}),
         })
     settled, later = _marks()
     return {"ok": True, "account": account, "chats": out, "app_pins": app_pins, "settled": settled[account],
-            "later": later[account], "recheck": True}
+            "later": later[account], "recheck": True, "teach": True}
 
 
 def messages(args: dict) -> dict:
@@ -392,13 +414,29 @@ def settle(args: dict) -> dict:
 def recheck(args: dict) -> dict:
     """One request file per call; the watcher on the Mac picks it up. Never creates the folder: a gateway
     without the watcher answers ``not_set_up``."""
-    import secrets
-    from datetime import datetime, timezone
     account, jids = _account(args), args.get("jids")
     if not account or not isinstance(jids, list) or not 1 <= len(jids) <= MAX_RECHECK or not all(_jid(j) for j in jids):
         return {"ok": False, "error": f"account and 1 to {MAX_RECHECK} jids are required"}
     if args.get("reason") not in (None, *REASONS):
         return {"ok": False, "error": "reason must be row, chat, all or stop"}
+    return _request(account, jids, {"stop": True} if args.get("reason") == "stop" else {})
+
+
+def teach(args: dict) -> dict:
+    """The person says a chat did or didn't need them: a lesson for Watchman, through the watcher."""
+    account, jid, why = _account(args), _jid(args.get("jid")), args.get("why")
+    if not account or not jid or not isinstance(args.get("needs"), bool):
+        return {"ok": False, "error": "account, jid and needs (true or false) are required"}
+    if why is not None and (not isinstance(why, str) or len(why) > MAX_WHY):
+        return {"ok": False, "error": f"why must be text of at most {MAX_WHY} characters"}
+    lesson = {"needs": args["needs"], **({"why": why.strip()} if why and why.strip() else {})}
+    return _request(account, [jid], {"teach": lesson})
+
+
+def _request(account: str, jids: list, extra: dict) -> dict:
+    """One request file for the watcher; ``extra`` rides along (``stop``, ``teach``)."""
+    import secrets
+    from datetime import datetime, timezone
     if not REQUESTS.is_dir() or not os.access(REQUESTS, os.W_OK):
         return {"ok": False, "error": "not_set_up", "note": "The WhatsApp watcher's requests folder is missing."}
     now = datetime.now(timezone.utc)
@@ -408,10 +446,8 @@ def recheck(args: dict) -> dict:
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o660)
         with os.fdopen(fd, "w") as out:
-            request = {"account": account, "jids": list(dict.fromkeys(jids)), "asked_at": asked_at}
-            if args.get("reason") == "stop":
-                request["stop"] = True  # the watcher drops this account's Rechecks still waiting
-            json.dump(request, out)
+            # ``stop``: the watcher drops this account's Rechecks still waiting.
+            json.dump({"account": account, "jids": list(dict.fromkeys(jids)), "asked_at": asked_at, **extra}, out)
         os.chmod(tmp, 0o660)  # the umask can narrow the mode above
         tmp.replace(path)
     except OSError:
@@ -422,4 +458,4 @@ def recheck(args: dict) -> dict:
 
 
 COMMANDS = {"whatsapp.chats": chats, "whatsapp.messages": messages, "whatsapp.avatars": avatars, "whatsapp.pin": pin,
-            "whatsapp.settle": settle, "whatsapp.recheck": recheck}
+            "whatsapp.settle": settle, "whatsapp.recheck": recheck, "whatsapp.teach": teach}
