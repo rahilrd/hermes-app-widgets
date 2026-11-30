@@ -282,3 +282,7 @@ def test_open_lists_every_unanswered_question_from_the_store(widgets, clock):
     assert widgets.open_questions(limit=1)["more"] == 1
     with session(**telegram, profile="hermes"):
         assert widgets.command("open", {})["ok"] is False  # never to a messaging platform
+    # Kept until the store changes: an answer taken since takes the card off the next read.
+    claim(widgets, id=buried["id"], rev=1, action="answer", mid="m-2", values={"selected": ["ba861"]})
+    with session(**APP, profile="hermes"):
+        assert [c["id"] for c in widgets.command("open", {})["cards"]] == [form["id"]]
