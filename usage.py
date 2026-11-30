@@ -9,6 +9,8 @@ One entry per service, each with its own state, so one service failing never hid
 - Codex: the newest ``rate_limits`` Codex CLI wrote into its session logs (``~/.codex/sessions``).
 - Claude Code: the summary a helper on the Mac writes to ``BRIDGE`` (``claude_code_usage.py``).
 - Antigravity: keeps no usage the gateway can read.
+- Jev (TypeSafe): no balance call exists, so the shared Jev client records its last good call and when it
+  ran out of credits in ``JEV_STATUS``; out of credits shows until a later call works (1.17.0).
 
 Keys are read here and sent only to their own service, never in the answer or the log. Every call has
 a short timeout, nothing follows a redirect, and the answer is cached for 15 minutes.
@@ -18,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +35,7 @@ CACHE_SECONDS = 15 * 60
 REFRESH_SECONDS = 60
 TIMEOUT = 6.0
 BRIDGE = Path("/Users/Shared/hermes-usage/claude-code.json")
+JEV_STATUS = Path(os.environ.get("HQ_JEV_STATUS") or "/Users/Shared/jev/status.json")
 CODEX_SESSIONS = Path.home() / ".codex" / "sessions"
 # The newest session logs read for a rate-limit reading, and how much of each (they can be large).
 CODEX_FILES = 20
@@ -214,8 +218,23 @@ def antigravity() -> dict:
     return {"id": "antigravity", "state": "unavailable", "reason": "not_exposed"}
 
 
+def jev(status: Path | None = None) -> dict:
+    """Jev's state from the last call any of the person's tools made: TypeSafe has no balance to read."""
+    try:
+        seen = json.loads((status or JEV_STATUS).read_text())
+    except (OSError, ValueError):
+        return {"id": "jev", "state": "not_set_up", "reason": "no_status"}
+    def iso(value: Any) -> str:
+        text = str(value or "")
+        return text[:-2] + ":" + text[-2:] if re.fullmatch(r".*[+-]\d{4}", text) else text
+    ok, fail = iso(seen.get("ok_at")), iso(seen.get("fail_at"))
+    if seen.get("fail") == "credits" and fail > ok:
+        return {"id": "jev", "state": "error", "reason": "out_of_credits", "read_at": fail or None}
+    return {"id": "jev", "state": "ready", "read_at": ok or None}
+
+
 SOURCES: dict[str, Callable[[], dict]] = {"openrouter": openrouter, "anthropic": anthropic, "codex": codex,
-                                          "claude_code": claude_code, "antigravity": antigravity}
+                                          "claude_code": claude_code, "antigravity": antigravity, "jev": jev}
 
 
 def _safe(name: str, source: Callable[[], dict]) -> dict:

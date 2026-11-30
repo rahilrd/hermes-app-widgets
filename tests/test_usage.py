@@ -118,7 +118,7 @@ def test_a_failing_service_is_its_own_state_and_the_answer_is_cached(usage, monk
     monkeypatch.setitem(usage.SOURCES, "anthropic", lambda: {"id": "anthropic", "state": "limited", "reason": "no_admin_key"})
     now = [1000.0]
     first = usage.report(clock=lambda: now[0])
-    assert [s["id"] for s in first["services"]] == ["openrouter", "anthropic", "codex", "claude_code", "antigravity"]
+    assert [s["id"] for s in first["services"]] == ["openrouter", "anthropic", "codex", "claude_code", "antigravity", "jev"]
     assert first["services"][0] == {"id": "openrouter", "state": "error", "reason": "refused", "http_status": 401}
     assert SECRET not in json.dumps(first) and first["cached"] is False
     now[0] += 30
@@ -138,3 +138,14 @@ def test_the_command_answers_the_app_and_refuses_messaging(usage, monkeypatch):
     with session(platform="telegram", session_id="sess-tg", chat_id="1"):
         refused = json.loads(handler("usage {}"))
     assert refused == {"ok": False, "error": "/app-widgets usage is for the Hermes app, not telegram"}
+
+
+def test_jev_reads_the_shared_status(usage, tmp_path):
+    status = tmp_path / "status.json"
+    assert usage.jev(status) == {"id": "jev", "state": "not_set_up", "reason": "no_status"}
+    status.write_text('{"ok_at": "2026-11-30T20:10:44+0800"}')
+    assert usage.jev(status) == {"id": "jev", "state": "ready", "read_at": "2026-11-30T20:10:44+08:00"}
+    status.write_text('{"ok_at": "2026-11-30T20:10:44+0800", "fail_at": "2026-11-30T21:00:00+0800", "fail": "credits"}')
+    assert usage.jev(status)["reason"] == "out_of_credits"
+    status.write_text('{"ok_at": "2026-11-30T22:00:00+0800", "fail_at": "2026-11-30T21:00:00+0800", "fail": "credits"}')
+    assert usage.jev(status)["state"] == "ready", "a good call after the top-up clears it"
