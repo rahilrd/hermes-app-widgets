@@ -25,12 +25,12 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.13.3"
+VERSION = "1.14.0"
 # Where the app's own commands may run: the CLI and API server, and the app's own chats, which Hermes
 # 0.23.4 marks ``local`` (Bot Mode) or ``tui``. Refusing ``local`` left the app's Watchman list and Usage
 # page failing on every gateway that runs commands in the app's chats (1.9.1). Messaging platforms
 # (Telegram, Slack, Discord...) stay refused.
-APP_COMMAND_PLATFORMS = ("cli", "api_server", "local", "tui")
+APP_COMMAND_PLATFORMS = ("cli", "api_server", "local", "tui", "desktop")
 # Bumped when the one-time reminder (prompt.REMINDER) changes enough to send again.
 REMINDER_VERSION = 2
 OPS = ("create", "update", "resolve", "claim", "get")
@@ -1239,8 +1239,21 @@ def _state_dbs() -> list[Path | None]:
 
 
 def _compression_lineage(path: Path | None, session_id: str) -> list[str]:
-    """``SessionDB.get_compression_lineage``: the compression chain through this session, oldest
-    first. Empty when the session isn't in that store or Hermes has no such call."""
+    """The compression chain through this session, oldest first: the storage interface's
+    ``lineage.lineage``, else ``SessionDB.get_compression_lineage`` on a Hermes from before it (the
+    newer ``SessionDB`` stand-in no longer carries that call). Empty when the session isn't in that
+    store or Hermes has neither."""
+    try:
+        from persistence_assembly import open_persistence_reader, profile_scope
+    except ImportError:
+        open_persistence_reader = None
+    if open_persistence_reader is not None:
+        try:
+            with open_persistence_reader(path or profile_scope().profile_dir) as store:
+                return [str(i) for i in store.lineage.lineage(session_id)]
+        except Exception:
+            logger.debug("widgets: couldn't read the compression lineage", exc_info=True)
+            return []
     db = None
     try:
         from hermes_state_registry import acquire, release_or_close

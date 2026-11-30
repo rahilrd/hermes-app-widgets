@@ -136,7 +136,8 @@ So the app marks each chat before its first prompt (`/app-widgets session`), and
 covers gateways the app reaches without Bot Mode. The prompt section and the kept directives
 follow the mark. Hermes compacts a long chat into a new session with a new id (a Bot Chat compacts
 often, sometimes mid-turn), so a session compacted from a marked one is the app's too: the plugin
-reads its compression lineage from Hermes's session store (`get_compression_lineage`) and marks it.
+reads its compression lineage from Hermes's session store (the storage interface's
+`lineage.lineage`, or `get_compression_lineage` on a Hermes from before it) and marks it.
 A branch is a new conversation and needs its own mark. Cron sessions are identified with `ctx.current_cron_execution()` and the job's
 `deliver` from `cron.jobs.get_job`.
 
@@ -176,7 +177,7 @@ Questions (1.12.2): a `choice` or `form` never expires. `claim` takes an answer 
 Archived (1.12.3): a chat's WhatsApp settings (pinned, archived, muted) count under either of its JIDs, its number or its LID, so a chat archived under one no longer reads as active under the other.
 
 Mentions (1.12.1): `@<number>` in a message, the last-message preview or a quoted message shows as `@<name>`, and the account's own number and LID (from the chat settings' `our_jid` and the LID map) as `@You`.
-| `reports.projects` / `reports.project` | none / `action` (`pin`, `unpin`, `rename`, `merge`, `unmerge`, `hide`, `show`), `name`, `value?` | `pins` [name], `renames` {original: shown}, `merges` {from: into}, `hidden` [name]: how the app shows Reports → Projects, one file in the plugin's data folder; names ≤ 120 characters, no control characters, ≤ 500 each (1.11.0, `report_projects.py`) |
+| `reports.projects` / `reports.project` | none / `action` (`pin`, `unpin`, `rename`, `merge`, `unmerge`, `hide`, `show`), `name`, `value?` | `pins` [name], `renames` {original: shown}, `merges` {from: into}, `hidden` [name]: how the app shows Reports → Projects, one file in the plugin's data folder; names ≤ 120 characters, no control characters, ≤ 500 each (1.11.0, `report_projects.py`). `action` `read` or `unread` with `ids` [report id] (≤ 500 a call, ids ≤ 200 characters) keeps which reports were read, answered as `read` [id], the newest 5000 (1.14.0) |
 
 ### Which app sent a turn
 
