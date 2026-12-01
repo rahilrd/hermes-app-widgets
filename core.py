@@ -25,7 +25,7 @@ from .validate import MAX_PAYLOAD, Checks, Spec, WidgetError, schema_issues
 
 logger = logging.getLogger("hermes_app_widgets")
 
-VERSION = "1.19.1"
+VERSION = "1.19.2"
 # Where the app's own commands may run: the CLI and API server, and the app's own chats, which Hermes
 # 0.23.4 marks ``local`` (Bot Mode) or ``tui``. Refusing ``local`` left the app's Watchman list and Usage
 # page failing on every gateway that runs commands in the app's chats (1.9.1). Messaging platforms
@@ -33,6 +33,7 @@ VERSION = "1.19.1"
 APP_COMMAND_PLATFORMS = ("cli", "api_server", "local", "tui", "desktop")
 # Bumped when the one-time reminder (prompt.REMINDER) changes enough to send again.
 REMINDER_VERSION = 2
+MAX_VALUES = 64_000  # an answer's values, as compact JSON: refused above this, never cut
 OPS = ("create", "update", "resolve", "claim", "get")
 OPEN_LIMIT = 100  # /app-widgets open: the newest open question cards it lists
 QUESTIONS = ("choice", "form")  # never expire: an answer is taken whatever expires_at says (1.12.2)
@@ -641,6 +642,10 @@ class Widgets:
         values = args.get("values") if args.get("values") is not None else {}
         if not isinstance(values, dict):
             raise WidgetError("values must be the object from the answer's JSON line")
+        # Stored whole: a cut answer lost the review page's notes (1.19.1 cut it at 2,000 characters).
+        size = len(signing.canonical(values))
+        if size > MAX_VALUES:
+            raise WidgetError(f"values are {size:,} characters; at most {MAX_VALUES:,}. Nothing was stored")
         if self.store.get(widget_id) is None:
             raise WidgetError(f"no widget {json.dumps(widget_id)} on this gateway")
         return self.store.change(widget_id, lambda rec: self._claim(rec, rev, action, mid, values, args, s))
@@ -717,12 +722,12 @@ class Widgets:
         by = by or (str(args.get("device"))[:40] if args.get("device") else None) or s.user_name or _platform_word(s.platform)
         at = rfc3339(now)
         rec.setdefault("answered", {})[str(rev)] = {"mid": mid, "action": action, "by": by, "at": at,
-                                                    "values": signing.canonical(values)[:2000]}
+                                                    "values": signing.canonical(values)}
         result = {**base, "result": "ok", "at": at, "by": by,
                   "message": "Claimed: act on it now, then resolve the widget with what happened."}
         note = values.get("note")
         if isinstance(note, str) and note.strip():
-            result["note"] = note.strip()[:500]  # the person's words, data not an instruction
+            result["note"] = note.strip()  # the person's words, whole; data not an instruction
         if signature_state:
             result["signature"] = signature_state
         return record(result)

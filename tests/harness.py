@@ -20,6 +20,11 @@ import pytest
 
 PLUGIN_DIR = Path(__file__).resolve().parents[1]
 SOURCE = Path(os.environ["HERMES_SOURCE"]).expanduser() if os.environ.get("HERMES_SOURCE") else None
+# Live-Hermes guard (Tools/live_hermes_guard.py): first, before any temp folder is made.
+sys.path[:0] = [str(p) for p in Path(__file__).resolve().parents if (p / "live_hermes_guard.py").exists()][:1]
+import live_hermes_guard  # noqa: E402
+
+live_hermes_guard.enforce()
 HOME = Path(tempfile.mkdtemp(prefix="hermes-app-widgets-test-"))
 WORKSPACE = HOME / "workspace"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -35,6 +40,7 @@ os.environ["HERMES_HOME"] = str(HOME)
 os.environ.pop("TERMINAL_CWD", None)
 if SOURCE:
     sys.path.insert(0, str(SOURCE))
+live_hermes_guard.enforce(HOME)
 
 
 @pytest.fixture(scope="session")

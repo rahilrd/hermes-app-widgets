@@ -89,6 +89,19 @@ def test_a_question_never_expires_and_hands_over_its_note(widgets, clock):
     assert "note" not in claim(widgets, id=widget["id"], rev=1, action="answer", mid="m-2", values={})
 
 
+def test_a_long_answer_is_stored_whole_and_a_huge_one_refused(widgets):
+    """1.19.1 stored an answer cut at 2,000 characters, which cut the review page's notes (1.19.2)."""
+    payload = example("choice-2")
+    widget = make(widgets, payload)
+    note = "Keep the vendor's own words. " * 200  # about 5,800 characters
+    values = {"selected": [payload["options"][0]["id"]], "notes": {"a": note, "b": note}, "note": note}
+    result = claim(widgets, id=widget["id"], rev=1, action="answer", mid="m-long", values=values)
+    assert result["result"] == "ok" and result["note"] == note.strip()
+    assert json.loads(widgets.store.get(widget["id"])["answered"]["1"]["values"]) == values
+    other = make(widgets, example("choice-2"))
+    huge = claim(widgets, id=other["id"], rev=1, action="answer", mid="m-huge", values={"note": "x" * 70_000})
+    assert "70,0" in huge["error"] and not widgets.store.get(other["id"]).get("answered")
+
 def p256_key():
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
