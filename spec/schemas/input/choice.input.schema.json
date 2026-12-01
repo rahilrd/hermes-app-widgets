@@ -232,6 +232,39 @@
             "type": "string",
             "maxLength": 1000,
             "description": "select: many only: the text after the change (add, update, merge). Shown in full on the review page as “New”; `detail` is the reason (“Why”)."
+          },
+          "pick": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "enum": [
+                  "apply",
+                  "dont_file",
+                  "later"
+                ],
+                "description": "apply (make the change), dont_file (never make it) or later (not sure yet)."
+              },
+              "why": {
+                "type": "string",
+                "maxLength": 80,
+                "description": "The reason in a few words: “all 3 agree, Jev 0.89”, “checker unsure”."
+              }
+            },
+            "required": [
+              "decision"
+            ],
+            "additionalProperties": false,
+            "description": "select: many only: what the Bot recommends for this change, for a review of changes. Shown on the review page as “Pick”: Apply, Don't File or Later with its reason."
+          },
+          "check": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "select: many only: what the checkers found about this change, one sentence. Shown on the review page as “Check”."
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 160,
+            "description": "select: many only: where the change comes from, as it should read: “WhatsApp · Site Team · 30 Nov 2026, 18:18”. Shown on the review page as “Source”."
           }
         },
         "additionalProperties": false,

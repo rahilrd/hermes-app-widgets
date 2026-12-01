@@ -750,8 +750,8 @@ class Checks:
             yield "two recommended options; at most one"
         if p.get("select") != "many" and any(o.get("preselected") for o in options):
             yield "preselected options need select: many"
-        if p.get("select") != "many" and any(o.get(k) for o in options for k in ("kind", "before", "after")):
-            yield "kind, before and after need select: many"
+        if p.get("select") != "many" and any(o.get(k) for o in options for k in ("kind", "before", "after", "pick", "check", "source")):
+            yield "kind, before, after, pick, check and source need select: many"
         if p.get("style") == "times":
             times = [_parse_time(o.get("at")) for o in options if o.get("at")]
             if any(b < a for a, b in zip(times, times[1:]) if a and b):

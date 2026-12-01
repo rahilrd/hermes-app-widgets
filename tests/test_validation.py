@@ -159,6 +159,12 @@ def test_semantic_rules(widgets):
     assert error(review) == ""
     assert "need select: many" in error({**review, "select": "one"})
     assert "kind" in error({**review, "options": [{"id": "c1", "label": "A", "kind": "rename"}]})
+    # The clerk's pick, check and source (1.20.0), also only with select many.
+    picked = {**review, "options": [{**review["options"][0], "pick": {"decision": "dont_file", "why": "checker disagrees"},
+                                     "check": "Adds a GST basis the slip does not give.", "source": "WhatsApp · Site · 30 Nov 2026, 18:18"}]}
+    assert error(picked) == ""
+    assert "need select: many" in error({**picked, "select": "one"})
+    assert "decision" in error({**picked, "options": [{"id": "c1", "label": "A", "pick": {"decision": "maybe"}}]})
 
 
 def test_warnings_are_returned_and_stored(widgets):

@@ -1167,7 +1167,7 @@
         "Options: buttons 2–3, list and chips ≤ 8, times ≤ 12 slots over ≤ 4 days, rating 5 (stars, scale) or 2 (thumbs), suggestions ≤ 3.",
         "Labels ≤ 24 for buttons and chips, ≤ 80 otherwise; suggestion labels ≤ 80 and written as the person would say them. Details ≤ 120; the question ≤ 160.",
         "At most one `recommended`. `select: many` only with list or chips; `preselected` only with many.",
-        "A review of changes (`select: many`, a memory tidy): each option carries `kind` (add, update, merge, remove), `before` and `after` (≤ 1,000 each) and its reason in `detail`; ≤ 12 changes. `kind`, `before` and `after` only with many."
+        "A review of changes (`select: many`, a memory tidy): each option carries `kind` (add, update, merge, remove), `before` and `after` (≤ 1,000 each) and its reason in `detail`; ≤ 12 changes. `kind`, `before` and `after` only with many. Each change may carry the Bot's `pick` ({decision: apply, dont_file or later, why ≤ 80}), what its checkers found in `check` (≤ 200) and where it comes from in `source` (≤ 160), only with many."
       ],
       "fallback": "The question, then the options numbered with their details (the recommended one marked), then how to answer in words. Example: “Which flight should I book for Tuesday? 1) UA 1187, 10:55 AM → 2:20 PM, nonstop, $286 (recommended). 2) DL 1213, 7:00 AM → 12:35 PM via Atlanta, $242. 3) B6 915, 1:20 PM → 4:45 PM, nonstop, $321. Reply with the flight.” Suggestions: “You could ask next: “…”, “…” or “…”.”",
       "use": [
